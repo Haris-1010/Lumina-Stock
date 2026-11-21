@@ -2,7 +2,7 @@
 
 import { useState, useTransition, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { Plus, Edit3, Trash2, Building2, Search, Phone, Mail, Package, FileText, Upload, CheckSquare } from "lucide-react";
+import { Plus, Edit3, Trash2, Building2, Search, Phone, User, Package, FileText, Upload, CheckSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -279,8 +279,8 @@ export function SuppliersClient({
                   </div>
                   {(supplier.contact || supplier.email) && (
                     <div className="space-y-0.5 text-xs">
-                      {supplier.contact && <p className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400"><Phone className="h-3.5 w-3.5 shrink-0" />{supplier.contact}</p>}
-                      {supplier.email && <p className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400"><Mail className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{supplier.email}</span></p>}
+                      {supplier.contact && <p className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400"><User className="h-3.5 w-3.5 shrink-0" />{supplier.contact}</p>}
+                      {supplier.email && <p className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400"><Phone className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{supplier.email}</span></p>}
                     </div>
                   )}
                   <div className="flex items-center gap-4 border-t border-zinc-100 dark:border-zinc-800 pt-2 text-xs">
@@ -352,7 +352,7 @@ export function SuppliersClient({
                       <div key={col.key} className="flex items-center gap-1.5 min-w-0">
                         {supplier.contact ? (
                           <>
-                            <Phone className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                            <User className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
                             <span className="text-sm text-zinc-500 dark:text-zinc-400 truncate">{supplier.contact}</span>
                           </>
                         ) : (
@@ -366,7 +366,7 @@ export function SuppliersClient({
                       <div key={col.key} className="flex items-center gap-1.5 min-w-0">
                         {supplier.email ? (
                           <>
-                            <Mail className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                            <Phone className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
                             <span className="text-sm text-zinc-500 dark:text-zinc-400 truncate">{supplier.email}</span>
                           </>
                         ) : (
@@ -466,8 +466,9 @@ export function SuppliersClient({
               <Input id="sup-contact" value={form.contact || ""} onChange={(e) => setForm((p) => ({ ...p, contact: e.target.value }))} placeholder="e.g. Ali Hassan" className="rounded-xl" />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="sup-email">Email</Label>
-              <Input id="sup-email" type="email" value={form.email || ""} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} placeholder="e.g. orders@supplier.com" className="rounded-xl" />
+              {/* Stored in the supplier's `email` column, which now holds the phone number. */}
+              <Label htmlFor="sup-phone">Phone Number</Label>
+              <Input id="sup-phone" type="tel" inputMode="tel" value={form.email || ""} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} placeholder="e.g. 0300 1234567" className="rounded-xl" />
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <Button type="button" variant="outline" onClick={() => setFormOpen(false)} disabled={isPending} className="rounded-xl">Cancel</Button>

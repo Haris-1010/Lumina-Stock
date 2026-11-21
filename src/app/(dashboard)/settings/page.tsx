@@ -1,10 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import Link from "next/link";
-import { MessageCircle, ChevronRight, Globe } from "lucide-react";
+import { MessageCircle, ChevronRight, Globe, Keyboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ApiKeyManager } from "@/components/settings/api-key-manager";
 import { BrandingSettings } from "@/components/settings/branding-settings";
-import { PaymentGatewayIntegration } from "@/components/settings/payment-gateway-integration";
 import { PermissionManager } from "@/components/settings/permission-manager";
 import { CsvImportControl } from "@/components/settings/csv-import-control";
 import { WebImporter } from "@/components/settings/web-importer";
@@ -110,7 +109,6 @@ export default async function SettingsPage({
   const canManageApiKeys = Boolean(permissions?.actions.apiKeysManage);
   const canManageBilling = Boolean(permissions?.actions.billingManage);
   const canImportCsv = Boolean(permissions?.actions.csvImport);
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || process.env.APP_URL?.trim() || "";
 
   return (
     <div className="space-y-6">
@@ -125,24 +123,6 @@ export default async function SettingsPage({
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* ── Platform-admin-only sections ─────────────────────── */}
-        {isPlatformAdmin && (
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-base">
-                {language === "ur" ? "ادائیگی گیٹ وے کنکشن" : "Payment Gateway Connection"}
-              </CardTitle>
-              <CardDescription>
-                {language === "ur"
-                  ? "JazzCash اور EasyPaisa کنفیگریشن اور لائیو ٹرانزیکشن فیڈ"
-                  : "JazzCash and EasyPaisa configuration with live transaction feed"}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <PaymentGatewayIntegration language={language} appUrl={appUrl} />
-            </CardContent>
-          </Card>
-        )}
-
         {isPlatformAdmin && (
           <Card id="data-import" className="scroll-mt-24">
             <CardHeader>
@@ -300,12 +280,6 @@ export default async function SettingsPage({
                 </p>
               )}
 
-              {billingSummary?.plan.code === "FREE" && canManageBilling && (
-                <Button className="mt-1" variant="outline" asChild>
-                  <a href="/api/billing/checkout?plan=PRO">{t("settings.subscription.upgradePro")}</a>
-                </Button>
-              )}
-
               {billingSummary?.plan.code === "PRO" && canManageBilling && (
                 <Button className="mt-1" variant="outline" asChild>
                   <a href="mailto:sales@lumina-stock.com?subject=Lumina%20Stock%20Enterprise%20Plan%20Request">
@@ -361,6 +335,33 @@ export default async function SettingsPage({
             </CardContent>
           </Card>
         )}
+
+        {/* Keyboard shortcuts — list and change keys */}
+        <Card className="lg:col-span-2">
+          <CardContent className="p-0">
+            <Link
+              href="/settings/shortcuts"
+              className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors rounded-xl"
+            >
+              <div className="flex items-center gap-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/40">
+                  <Keyboard className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div>
+                  <p className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">
+                    {language === "ur" ? "کی بورڈ شارٹ کٹس" : "Keyboard Shortcuts"}
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {language === "ur"
+                      ? "تمام شارٹ کٹ کیز اور ان کا کام دیکھیں، اور اپنی مرضی کی کیز لگائیں"
+                      : "See every shortcut key and what it does, and change keys to suit you"}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-zinc-400 flex-shrink-0" />
+            </Link>
+          </CardContent>
+        </Card>
 
         {/* WhatsApp Integration quick-link — platform admin */}
         {isPlatformAdmin && (

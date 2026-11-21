@@ -86,12 +86,12 @@ export default async function InvoicesPage({
           failed: "ادائیگی مکمل نہیں ہوسکی۔",
           processing: "ادائیگی کی تصدیق جاری ہے۔ چند لمحوں میں اسٹیٹس اپ ڈیٹ ہو جائے گا۔",
           notifications: "ادائیگی ایکٹیویٹی",
-          notificationsSub: "JazzCash / EasyPaisa سے موصولہ اور ارسال شدہ رقم کی اپڈیٹس",
+          notificationsSub: "انوائسز پر موصولہ اور واپس کی گئی رقم",
         }
       : {
           title: "Invoices & Payments",
           subtitle:
-            "View, save and manage all sales and purchase invoices with global and local payment gateways.",
+            "View, save and manage all sales and purchase invoices and their payments.",
           generateSales: "Generate Sales Invoices",
           generatePurchase: "Generate Purchase Invoices",
           total: "Total",
@@ -102,7 +102,7 @@ export default async function InvoicesPage({
           failed: "Payment could not be completed.",
           processing: "Payment verification is in progress. Status will update shortly.",
           notifications: "Payment Activity",
-          notificationsSub: "Live received and sent amount updates from JazzCash and EasyPaisa",
+          notificationsSub: "Money received and given back on invoices",
         };
 
   return (
@@ -250,8 +250,8 @@ export default async function InvoicesPage({
           </CardTitle>
           <CardDescription>
             {language === "ur"
-              ? "فہرست، فلٹر، ڈاؤن لوڈ اور گیٹ وے ادائیگی مینجمنٹ"
-              : "List, filter, download and pay through supported gateways"}
+              ? "فہرست، فلٹر، ڈاؤن لوڈ اور ترمیم"
+              : "List, filter, download and edit"}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -259,6 +259,7 @@ export default async function InvoicesPage({
             invoices={invoices}
             canDeleteInvoices={canDeleteInvoices}
             canManageInvoicePayments={canManageInvoicePayments}
+            canEditInvoices={canManageInvoices}
           />
         </CardContent>
       </Card>

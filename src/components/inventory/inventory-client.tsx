@@ -427,7 +427,13 @@ export function InventoryClient({
                   <th scope="rowgroup" colSpan={visibleColumns.length + (selectMode ? 1 : 0)} className="border-y border-zinc-200/60 px-4 py-2 text-start dark:border-zinc-700/50">
                     <span className={`inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide ${cfg.color}`}>
                       <NicheIcon className="h-3.5 w-3.5 shrink-0" />
-                      {niche === "other" ? (isUr ? "عمومی" : "General") : t(`product.niche.${niche}` as Parameters<typeof t>[0])}
+                      {(() => {
+                        if (niche === "other") return isUr ? "عمومی" : "General";
+                        const key = `product.niche.${niche}` as Parameters<typeof t>[0];
+                        const translated = t(key);
+                        // Unknown/free-text niches have no translation — show what the user typed.
+                        return translated === key ? niche : translated;
+                      })()}
                       <span className="rounded-full bg-zinc-200/70 px-1.5 py-0.5 text-[10px] text-zinc-500 dark:bg-zinc-700/70 dark:text-zinc-400">{nicheProducts.length}</span>
                     </span>
                   </th>

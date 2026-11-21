@@ -55,32 +55,101 @@ export function BrandingSettings({
     }
   }
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  const LOGO_MAX_BYTES = 500 * 1024;
+  const LOGO_BASE64_MAX_CHARS = 682_700; // base64 string length ≈ 500 KB * 4/3
+
+  // Read a File as a data URL, optionally downscaling it via canvas.
+  function readFileAsDataUrl(file: File, maxDim: number, quality: number): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim));
+        const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+        const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error("resize-failed"));
+          return;
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error("resize-failed"));
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(reader.result as string);
+          };
+          reader.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error("read-failed"));
+          };
+          reader.readAsDataURL(blob);
+        }, "image/jpeg", quality);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("read-failed"));
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Reject files larger than 500 KB to keep DB size reasonable
-    if (file.size > 500 * 1024) {
-      setFeedback({ type: "error", message: "Logo file must be under 500 KB. Please resize it first." });
-      return;
+    setUploading(true);
+    setFeedback(null);
+
+    // Auto-resize images larger than 500 KB before storing them, so a ~1 MB
+    // logo still lands under the 500 KB branding limit without manual resizing.
+    let dataUrl: string | null = null;
+    if (file.size > LOGO_MAX_BYTES) {
+      const attempts: Array<{ maxDim: number; quality: number }> = [
+        { maxDim: 1600, quality: 0.85 },
+        { maxDim: 1024, quality: 0.8 },
+        { maxDim: 800, quality: 0.7 },
+        { maxDim: 640, quality: 0.6 },
+      ];
+      for (const attempt of attempts) {
+        try {
+          const candidate = await readFileAsDataUrl(file, attempt.maxDim, attempt.quality);
+          if (candidate.length <= LOGO_BASE64_MAX_CHARS) {
+            dataUrl = candidate;
+            break;
+          }
+        } catch {
+          // try a smaller size
+        }
+      }
+    } else {
+      dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(ev.target?.result as string);
+        reader.onerror = () => reject(new Error("read-failed"));
+        reader.readAsDataURL(file);
+      });
     }
 
-    setUploading(true);
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const result = ev.target?.result;
-      if (typeof result === "string") {
-        setLogoUrl(result);
-        setFeedback(null);
-      }
-      setUploading(false);
-    };
-    reader.onerror = () => {
-      setFeedback({ type: "error", message: "Failed to read the file." });
-      setUploading(false);
-    };
-    reader.readAsDataURL(file);
+    if (dataUrl) {
+      setLogoUrl(dataUrl);
+      setFeedback({ type: "success", message: "Logo resized and ready — under 500 KB. Click Save Branding to apply it." });
+    } else {
+      setFeedback({ type: "error", message: "Logo file must be under 500 KB. Please resize it first." });
+    }
 
+    setUploading(false);
     // Reset input so the same file can be re-selected
     e.target.value = "";
   }
@@ -181,7 +250,7 @@ export function BrandingSettings({
                 <p className="text-sm text-zinc-600 dark:text-zinc-400">
                   {uploading ? "Reading file…" : "Click to choose a file"}
                 </p>
-                <p className="text-xs text-zinc-400">PNG, JPG, SVG, WEBP · max 500 KB</p>
+                <p className="text-xs text-zinc-400">PNG, JPG, WEBP · max 500 KB (large images are auto-resized)</p>
               </div>
             )}
 

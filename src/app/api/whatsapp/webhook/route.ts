@@ -9,10 +9,13 @@
  *
  * Required env vars:
  *   WHATSAPP_VERIFY_TOKEN   — matches what you set in Meta Developer Console
+ *   WHATSAPP_APP_SECRET     — Meta app secret (App Settings → Basic); used to
+ *                             verify the X-Hub-Signature-256 header on POSTs
  *   WHATSAPP_PHONE_NUMBER_ID
  *   WHATSAPP_ACCESS_TOKEN
  */
 
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { handleWhatsAppCommand } from "@/lib/whatsapp-commands";
@@ -25,7 +28,8 @@ export function GET(req: NextRequest) {
   const token = searchParams.get("hub.verify_token");
   const challenge = searchParams.get("hub.challenge");
 
-  if (mode === "subscribe" && token === process.env.WHATSAPP_VERIFY_TOKEN) {
+  const expected = process.env.WHATSAPP_VERIFY_TOKEN;
+  if (mode === "subscribe" && expected && token === expected) {
     return new NextResponse(challenge, { status: 200 });
   }
   return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -33,10 +37,30 @@ export function GET(req: NextRequest) {
 
 // ─── POST — Incoming message handler ─────────────────────────────────────────
 
+function hasValidMetaSignature(rawBody: string, header: string | null) {
+  const appSecret = process.env.WHATSAPP_APP_SECRET;
+  if (!appSecret || !header?.startsWith("sha256=")) return false;
+
+  const received = Buffer.from(header.slice("sha256=".length), "hex");
+  const computed = createHmac("sha256", appSecret).update(rawBody, "utf8").digest();
+  return received.length === computed.length && timingSafeEqual(received, computed);
+}
+
 export async function POST(req: NextRequest) {
+  const rawBody = await req.text();
+
+  // Reject anything not signed by Meta — otherwise anyone could spoof a
+  // message from a registered store number and read its data.
+  if (!hasValidMetaSignature(rawBody, req.headers.get("x-hub-signature-256"))) {
+    if (!process.env.WHATSAPP_APP_SECRET) {
+      console.error("[WhatsApp webhook] WHATSAPP_APP_SECRET is not set; rejecting request.");
+    }
+    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+  }
+
   let body: unknown;
   try {
-    body = await req.json();
+    body = JSON.parse(rawBody);
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }

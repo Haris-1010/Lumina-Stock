@@ -95,7 +95,7 @@ export async function updateOrganizationBrandingForCurrentOrganization(input: {
   const name = input.name === undefined ? undefined : input.name.trim();
   if (name !== undefined && (!name || name.length > 100)) return { error: "Store name must be between 1 and 100 characters." };
 
-  // data: URLs (base64 uploads) can be very large — allow up to ~700 KB in chars
+  // data: URLs (base64 uploads) must stay under 500 KB after resizing
   const rawLogoUrl = (input.logoUrl || "").trim();
   const logoUrl = rawLogoUrl.slice(0, 720_000) || null;
   const address = (input.address || "").trim().slice(0, 300) || null;
@@ -105,7 +105,12 @@ export async function updateOrganizationBrandingForCurrentOrganization(input: {
   // Validate logo URL
   if (logoUrl) {
     if (logoUrl.startsWith("data:image/")) {
-      // base64 uploaded image — valid, no further check needed
+      // base64 uploaded image — must decode to ≤ 500 KB
+      const base64 = logoUrl.split(",")[1] ?? "";
+      const bytes = Math.floor((base64.length * 3) / 4);
+      if (bytes > 500 * 1024) {
+        return { error: "Logo file must be under 500 KB. Please resize it first." };
+      }
     } else {
       try {
         const url = new URL(logoUrl);

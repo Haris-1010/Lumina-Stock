@@ -3,7 +3,7 @@
 import { getCurrentOrganizationBranding } from "@/lib/actions/organization-settings";
 
 import { useCallback, useMemo, useState, useTransition } from "react";
-import { FileText, Zap, Download, Search, Plus, Trash2, ChevronDown, ChevronRight, Filter, Truck, WifiOff } from "lucide-react";
+import { FileText, Zap, Download, Search, Plus, Trash2, ChevronDown, ChevronRight, Filter, Truck, WifiOff, Pencil, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +31,7 @@ import {
   generatePurchaseOrder,
   updatePurchaseOrderStatus,
   deletePurchaseOrderForCurrentOrganization,
+  updatePurchaseOrderForCurrentOrganization,
 } from "@/lib/actions/purchase-orders";
 import {
   queuePendingPO,
@@ -46,9 +47,11 @@ interface PurchaseOrder {
   status: string;
   totalCost: number;
   createdAt: Date;
+  supplierId?: string;
   supplier: { name: string };
   items: {
     id: string;
+    productId?: string;
     quantity: number;
     cost: number;
     product: { name: string; sku: string };
@@ -64,6 +67,7 @@ interface ProductOption {
   id: string;
   sku: string;
   name: string;
+  category?: string | null;
   costPrice: number;
   currentStock: number;
   supplierId: string | null;
@@ -111,6 +115,8 @@ export function PurchaseOrdersClient({
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>("");
   const [lineItems, setLineItems] = useState<POLineItem[]>([{ productId: "", quantity: 1, cost: 0 }]);
   const [createError, setCreateError] = useState<string | null>(null);
+  // PO being edited in the same dialog (null = creating a new one)
+  const [editingPO, setEditingPO] = useState<PurchaseOrder | null>(null);
 
   // Delete PO state
   const [deleteConfirmPO, setDeleteConfirmPO] = useState<PurchaseOrder | null>(null);
@@ -226,11 +232,45 @@ export function PurchaseOrdersClient({
 
   // Create PO helpers
   function openCreate() {
+    setEditingPO(null);
     setSelectedSupplierId(suppliers[0]?.id || "");
     setLineItems([{ productId: "", quantity: 1, cost: 0 }]);
     setCreateError(null);
     setCreateOpen(true);
   }
+
+  function openEdit(po: PurchaseOrder) {
+    setEditingPO(po);
+    setSelectedSupplierId(po.supplierId ?? suppliers.find((s) => s.name === po.supplier.name)?.id ?? "");
+    setLineItems(
+      po.items.length > 0
+        ? po.items.map((item) => ({ productId: item.productId ?? "", quantity: item.quantity, cost: item.cost }))
+        : [{ productId: "", quantity: 1, cost: 0 }]
+    );
+    setCreateError(null);
+    setCreateOpen(true);
+  }
+
+  /** Product label in pickers: "SKU — Name - Company" */
+  function productLabel(p: ProductOption) {
+    const company = p.category?.trim();
+    return `${p.sku} — ${p.name}${company ? ` - ${company}` : ""}`;
+  }
+
+  // Latest price and date each product was bought at (the PO being edited is left out)
+  const lastPurchaseByProduct = useMemo(() => {
+    const map = new Map<string, { cost: number; date: Date; poNumber: string; status: string }>();
+    for (const po of purchaseOrders) {
+      if (editingPO && po.id === editingPO.id) continue;
+      const date = new Date(po.createdAt);
+      for (const item of po.items) {
+        if (!item.productId) continue;
+        const prev = map.get(item.productId);
+        if (!prev || date > prev.date) map.set(item.productId, { cost: item.cost, date, poNumber: po.poNumber, status: po.status });
+      }
+    }
+    return map;
+  }, [purchaseOrders, editingPO]);
 
   function addLineItem() {
     setLineItems((prev) => [...prev, { productId: "", quantity: 1, cost: 0 }]);
@@ -261,6 +301,28 @@ export function PurchaseOrdersClient({
     const validLines = lineItems.filter((l) => l.productId && l.quantity > 0 && l.cost >= 0);
     if (validLines.length === 0) { setCreateError("Add at least one line item with a product and quantity."); return; }
 
+    // ── Edit an existing PO ───────────────────────────────────────────────
+    if (editingPO) {
+      if (!isOnline) {
+        setCreateError(language === "ur" ? "PO میں تبدیلی کے لیے انٹرنیٹ ضروری ہے۔" : "You need to be online to edit a purchase order.");
+        return;
+      }
+      const po = editingPO;
+      startTransition(async () => {
+        const result = await updatePurchaseOrderForCurrentOrganization(po.id, selectedSupplierId, validLines);
+        if (result.error || !result.purchaseOrder) {
+          setCreateError(result.error ?? "Failed to update purchase order.");
+          return;
+        }
+        const updated = result.purchaseOrder as PurchaseOrder;
+        setPurchaseOrders((prev) => prev.map((p) => (p.id === po.id ? updated : p)));
+        setCreateOpen(false);
+        setEditingPO(null);
+        setFeedback({ type: "success", message: `PO ${po.poNumber} updated.` });
+      });
+      return;
+    }
+
     // ── Offline path ──────────────────────────────────────────────────────
     if (!isOnline) {
       const pendingId = generatePendingId("PEND-PO");
@@ -287,6 +349,7 @@ export function PurchaseOrdersClient({
           const prod = products.find((p) => p.id === l.productId);
           return {
             id: `${pendingId}-${l.productId}`,
+            productId: l.productId,
             quantity: l.quantity,
             cost: l.cost,
             product: { name: prod?.name ?? "—", sku: prod?.sku ?? "—" },
@@ -508,6 +571,17 @@ export function PurchaseOrdersClient({
                           Mark {STATUS_FLOW[po.status]}
                         </button>
                       )}
+                      {canManagePurchaseOrders && po.status !== "RECEIVED" && !po.id.startsWith("PEND-") && (
+                        <button
+                          onClick={() => openEdit(po)}
+                          disabled={isPending}
+                          title={language === "ur" ? "PO میں تبدیلی کریں" : "Edit this PO"}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors disabled:opacity-40"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          {language === "ur" ? "ترمیم" : "Edit"}
+                        </button>
+                      )}
                       <button
                         onClick={() => handleDownloadPDF(po)}
                         className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
@@ -581,11 +655,13 @@ export function PurchaseOrdersClient({
       )}
 
       {/* ── Create PO Dialog ─────────────────────────────────────────── */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) setEditingPO(null); }}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl">
           <DialogHeader>
-            <DialogTitle>Create Purchase Order</DialogTitle>
-            <DialogDescription>Select a supplier and add the products you want to order.</DialogDescription>
+            <DialogTitle>{editingPO ? `Edit ${editingPO.poNumber}` : "Create Purchase Order"}</DialogTitle>
+            <DialogDescription>
+              {editingPO ? "Change the supplier, products, quantities or costs, then save." : "Select a supplier and add the products you want to order."}
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateSubmit} className="space-y-5 pt-2">
             {createError && (
@@ -617,7 +693,7 @@ export function PurchaseOrdersClient({
                 return (
                   <div
                     key={index}
-                    className="grid grid-cols-1 gap-3 rounded-xl border border-zinc-200 dark:border-zinc-700 p-3 sm:grid-cols-[1fr_80px_90px_32px] sm:items-end sm:gap-2 sm:rounded-none sm:border-0 sm:p-0"
+                    className="grid grid-cols-1 gap-3 rounded-xl border border-zinc-200 dark:border-zinc-700 p-3 sm:grid-cols-[1fr_80px_90px_32px] sm:items-start sm:gap-2 sm:rounded-none sm:border-0 sm:p-0"
                   >
                     <div className="space-y-1">
                       <span className={cn("text-xs text-zinc-500", index !== 0 && "sm:hidden")}>Product</span>
@@ -627,10 +703,25 @@ export function PurchaseOrdersClient({
                         </SelectTrigger>
                         <SelectContent className="rounded-xl">
                           <SelectItem value="__none__">— Select —</SelectItem>
-                          {products.map((p) => <SelectItem key={p.id} value={p.id}>{p.sku} — {p.name}</SelectItem>)}
+                          {products.map((p) => <SelectItem key={p.id} value={p.id}>{productLabel(p)}</SelectItem>)}
                         </SelectContent>
                       </Select>
                       {selectedProduct && <p className="text-xs text-zinc-400">Stock: {selectedProduct.currentStock}</p>}
+                      {selectedProduct && (() => {
+                        const last = lastPurchaseByProduct.get(selectedProduct.id);
+                        if (!last) return <p className="text-xs text-zinc-400">{language === "ur" ? "پہلی خریداری" : "Not purchased before"}</p>;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => updateLineItem(index, "cost", last.cost)}
+                            title={`${last.poNumber} · ${last.status} — ${language === "ur" ? "یہ قیمت لگائیں" : "click to use this price"}`}
+                            className="flex items-center gap-1 text-left text-xs text-amber-700 hover:underline dark:text-amber-400"
+                          >
+                            <History className="h-3 w-3 shrink-0" />
+                            {language === "ur" ? "آخری خریداری" : "Last purchase"}: <strong>{formatCurrency(last.cost)}</strong> · {formatDate(last.date)}
+                          </button>
+                        );
+                      })()}
                     </div>
                     <div className="space-y-1">
                       <span className={cn("text-xs text-zinc-500", index !== 0 && "sm:hidden")}>Qty</span>
@@ -642,7 +733,7 @@ export function PurchaseOrdersClient({
                     </div>
                     <button
                       type="button"
-                      className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors disabled:opacity-30 sm:w-8"
+                      className={cn("flex h-9 w-full items-center justify-center gap-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors disabled:opacity-30 sm:w-8", index === 0 && "sm:mt-5")}
                       onClick={() => removeLineItem(index)}
                       disabled={lineItems.length === 1}
                     >
@@ -667,7 +758,9 @@ export function PurchaseOrdersClient({
             <div className="flex justify-end gap-2 pt-1">
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)} disabled={isPending} className="rounded-xl">Cancel</Button>
               <Button type="submit" disabled={isPending} className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white">
-                {isPending ? "Creating…" : isOnline ? "Create Purchase Order" : "Save Offline"}
+                {editingPO
+                  ? (isPending ? "Saving…" : "Save Changes")
+                  : (isPending ? "Creating…" : isOnline ? "Create Purchase Order" : "Save Offline")}
               </Button>
             </div>
           </form>

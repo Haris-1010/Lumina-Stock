@@ -41,6 +41,10 @@ export interface PendingSale {
   customerName: string | null;
   customerContact?: string | null; // legacy field retained for backward compat
   customerId?: string | null;
+  /** Amount received at the counter; null/undefined = paid in full */
+  paidAmount?: number | null;
+  /** Due date (YYYY-MM-DD) for any unpaid remainder */
+  dueDateIso?: string | null;
   /** Temp receipt shown locally while sale is pending sync */
   tempReceipt: CashierSaleReceipt;
 }

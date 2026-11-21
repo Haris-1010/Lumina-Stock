@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractProductsFromText } from "@/lib/import/ai-extractor";
+import { requireApiSession } from "@/lib/api-session";
 
 /**
  * POST /api/import/extract
@@ -7,6 +8,9 @@ import { extractProductsFromText } from "@/lib/import/ai-extractor";
  * Uses whatever AI provider is configured in env (Gemini or Groq).
  */
 export async function POST(req: NextRequest) {
+  const auth = await requireApiSession({ action: "csvImport" });
+  if (auth.response) return auth.response;
+
   try {
     const body = await req.json();
     const text = body.text as string | undefined;

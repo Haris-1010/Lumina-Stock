@@ -43,7 +43,7 @@ export default async function PurchaseOrdersPage({
     }),
     db.product.findMany({
       where: { organizationId: org.id, deletedAt: null },
-      select: { id: true, sku: true, name: true, costPrice: true, currentStock: true, supplierId: true },
+      select: { id: true, sku: true, name: true, category: true, costPrice: true, currentStock: true, supplierId: true },
       orderBy: { name: "asc" },
     }),
   ]);

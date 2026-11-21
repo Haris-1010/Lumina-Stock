@@ -3,6 +3,7 @@
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { nextCustomerCode } from "@/lib/customer-sequence";
 
 async function requireOrgUser() {
   const user = await getCurrentUser();
@@ -355,7 +356,12 @@ export async function upsertB2BCustomerForCurrentOrganization(input: {
       revalidatePath("/customers");
       return { id: input.id };
     } else {
-      const customer = await (db as any).customer.create({ data });
+      const customer = await (db as any).customer.create({
+        data: {
+          ...data,
+          metadata: { code: await nextCustomerCode(user.organizationId) },
+        },
+      });
       revalidatePath("/customers");
       return { id: customer.id };
     }

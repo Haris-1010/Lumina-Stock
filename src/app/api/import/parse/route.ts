@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseFile, detectFormat } from "@/lib/import/parser";
 import type { FileFormat } from "@/lib/column-config/types";
+import { requireApiSession } from "@/lib/api-session";
 
 /**
  * POST /api/import/parse
  * Accepts multipart form data with a file, parses it, and returns headers + rows.
  */
 export async function POST(req: NextRequest) {
+  const auth = await requireApiSession({ action: "csvImport" });
+  if (auth.response) return auth.response;
+
   try {
     const formData = await req.formData();
     const file = formData.get("file") as File | null;

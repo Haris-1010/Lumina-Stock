@@ -208,6 +208,75 @@ export async function updatePurchaseOrderStatus(
   revalidatePath("/forecasts");
 }
 
+/** Change the supplier and lines of a PO that has not been received yet. */
+export async function updatePurchaseOrderForCurrentOrganization(
+  poId: string,
+  supplierId: string,
+  items: { productId: string; quantity: number; cost: number }[]
+) {
+  const profile = await requireActionPermission("purchaseOrdersManage");
+  const organizationId = profile.user.organizationId;
+
+  const lines = items.filter(
+    (item) => item.productId && Number.isFinite(item.quantity) && item.quantity > 0 && Number.isFinite(item.cost) && item.cost >= 0
+  );
+  if (lines.length === 0) return { error: "Add at least one line item with a product and quantity." };
+
+  const [po, supplier, productCount] = await Promise.all([
+    db.purchaseOrder.findFirst({
+      where: { id: poId, organizationId, deletedAt: null },
+      select: { id: true, status: true },
+    }),
+    db.supplier.findFirst({ where: { id: supplierId, organizationId, deletedAt: null }, select: { id: true } }),
+    db.product.count({
+      where: { id: { in: [...new Set(lines.map((l) => l.productId))] }, organizationId, deletedAt: null },
+    }),
+  ]);
+
+  if (!po) return { error: "Purchase order not found." };
+  if (po.status === "RECEIVED") {
+    return { error: "Received purchase orders cannot be edited — they have already updated stock." };
+  }
+  if (!supplier) return { error: "Supplier not found." };
+  if (productCount !== new Set(lines.map((l) => l.productId)).size) return { error: "One or more products were not found." };
+
+  const totalCost = lines.reduce((sum, item) => sum + item.quantity * item.cost, 0);
+
+  try {
+    await db.$transaction(async (tx) => {
+      // Only a PO that is still not received may change (guards against a receive in between)
+      const locked = await tx.purchaseOrder.updateMany({
+        where: { id: poId, organizationId, deletedAt: null, status: { not: "RECEIVED" } },
+        data: { supplierId, totalCost },
+      });
+      if (locked.count === 0) throw new Error("This purchase order was received while you were editing it.");
+
+      await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId: poId } });
+      await tx.purchaseOrderItem.createMany({
+        data: lines.map((item) => ({
+          purchaseOrderId: poId,
+          productId: item.productId,
+          quantity: Math.round(item.quantity),
+          cost: item.cost,
+        })),
+      });
+    });
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Failed to update purchase order." };
+  }
+
+  const updated = await db.purchaseOrder.findFirst({
+    where: { id: poId },
+    include: {
+      supplier: { select: { name: true } },
+      items: { include: { product: { select: { name: true, sku: true } } } },
+    },
+  });
+
+  revalidatePath("/purchase-orders");
+  return { success: true, purchaseOrder: updated };
+}
+
 export async function deletePurchaseOrderForCurrentOrganization(poId: string) {
   const profile = await requireActionPermission("purchaseOrdersManage");
 

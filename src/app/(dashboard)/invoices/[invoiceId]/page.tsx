@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { ArrowLeft, Printer } from "lucide-react";
+import { notFound, redirect } from "next/navigation";
+import { ArrowLeft, Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,7 +22,8 @@ import {
 import { getServerLanguage } from "@/lib/i18n-server";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { getCurrentUserWithPermissions } from "@/lib/permissions";
-import { InvoicePrintButton } from "@/components/invoices/invoice-print-button";
+import { InvoicePdfButton, InvoicePrintButton } from "@/components/invoices/invoice-print-button";
+import { InvoiceEditButton } from "@/components/invoices/invoice-edit-dialog";
 
 function toSingle(value: string | string[] | undefined) {
   if (Array.isArray(value)) return value[0];
@@ -46,7 +47,6 @@ export default async function InvoiceDetailsPage({
   if (!details) notFound();
 
   const profile = await getCurrentUserWithPermissions();
-  const org = profile?.user.organization;
 
   const paramsData = await searchParams;
   const paymentState = toSingle(paramsData.payment);
@@ -54,7 +54,13 @@ export default async function InvoiceDetailsPage({
 
   async function recordPaymentAction(formData: FormData) {
     "use server";
-    await recordManualInvoicePayment(formData);
+    const result = await recordManualInvoicePayment(formData);
+    const id = String(formData.get("invoiceId") || "");
+    redirect(
+      result.error
+        ? `/invoices/${id}?payment=failed&reason=${encodeURIComponent(result.error)}`
+        : `/invoices/${id}?payment=success`
+    );
   }
 
   const labels =
@@ -115,6 +121,8 @@ export default async function InvoiceDetailsPage({
       <Badge variant="default">{details.status}</Badge>
     );
 
+  const canEditInvoice = Boolean(profile?.permissions.actions.invoicesManage);
+
   const canDelete =
     details.paidAmount <= 0 &&
     details.status !== "PAID" &&
@@ -137,15 +145,21 @@ export default async function InvoiceDetailsPage({
         <div className="flex flex-wrap gap-2 items-center">
           {statusBadge}
           {/* Print button — client component */}
-          <InvoicePrintButton
-            details={details}
-            orgName={org?.name ?? ""}
-            orgLogoUrl={org?.logoUrl ?? null}
-            orgPhone={org?.phone ?? null}
-            orgAddress={org?.address ?? null}
-            language={language}
-            label={labels.print}
-          />
+          <InvoicePrintButton invoiceId={details.id} details={details} language={language} label={labels.print} />
+          <InvoicePdfButton invoiceId={details.id} details={details} />
+          {canEditInvoice && details.status !== "CANCELLED" && (
+            details.type === "SALES" && details.salesOrderId ? (
+              // Bills are edited on the sale screen, where items can be added or removed
+              <Button asChild variant="outline" size="sm" className="gap-1.5">
+                <Link href={`/cashier?editSale=${details.salesOrderId}`}>
+                  <Pencil className="h-3.5 w-3.5" />
+                  {language === "ur" ? "ترمیم" : "Edit"}
+                </Link>
+              </Button>
+            ) : (
+              <InvoiceEditButton invoiceId={details.id} label={language === "ur" ? "ترمیم" : "Edit"} />
+            )
+          )}
           <InvoiceDeleteButton
             invoiceId={details.id}
             invoiceNumber={details.invoiceNumber}
@@ -254,7 +268,7 @@ export default async function InvoiceDetailsPage({
               <TableHeader>
                 <TableRow>
                   <TableHead>Date</TableHead>
-                  <TableHead>Gateway</TableHead>
+                  <TableHead>Method</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
                 </TableRow>
@@ -263,7 +277,7 @@ export default async function InvoiceDetailsPage({
                 {details.payments.map((payment) => (
                   <TableRow key={payment.id}>
                     <TableCell>{formatDate(payment.createdAt)}</TableCell>
-                    <TableCell>{payment.gateway}</TableCell>
+                    <TableCell>{payment.method.replaceAll("_", " ")}</TableCell>
                     <TableCell>{payment.status}</TableCell>
                     <TableCell className="text-right">{formatCurrency(payment.amount)}</TableCell>
                   </TableRow>

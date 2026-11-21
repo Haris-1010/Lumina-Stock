@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +22,7 @@ import {
 import {
   createProductForCurrentOrganization,
   updateProductForCurrentOrganization,
+  getNextSkuForCurrentOrganization,
   type ProductFormInput,
 } from "@/lib/actions/inventory";
 
@@ -47,19 +48,14 @@ interface Product {
   expiresAt?: Date | string | null;
 }
 
-const PRODUCT_NICHE_KEYS = [
-  "electronics", "fruits_vegetables", "dry_fruits_nuts", "medicine_pharmacy",
-  "clothing_apparel", "shoes_footwear", "groceries_food", "cosmetics_beauty",
-  "stationery_office", "hardware_tools", "construction_materials", "automotive",
-  "sports_fitness", "software_digital", "furniture_home", "other",
-] as const;
-
 interface ProductFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   product?: Product | null;
   suppliers: Supplier[];
-  onSuccess: (product: { id: string; isNew: boolean }) => void;
+  onSuccess: (product: { id: string; isNew: boolean }, values: ProductFormInput) => void;
+  /** Pre-fills the name of a new product (e.g. what was typed in the sales product search) */
+  initialName?: string;
 }
 
 const EMPTY_FORM: ProductFormInput = {
@@ -83,17 +79,21 @@ export function ProductFormDialog({
   product,
   suppliers,
   onSuccess,
+  initialName,
 }: ProductFormDialogProps) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<ProductFormInput>(EMPTY_FORM);
   const { t, language } = useI18n();
+  // Once the user types their own SKU, never overwrite it with the auto value.
+  const skuTouchedRef = useRef(false);
 
   const isEditing = Boolean(product);
 
   useEffect(() => {
     if (open) {
       setError(null);
+      skuTouchedRef.current = false;
       if (product) {
         // Format expiresAt date to YYYY-MM-DD for the date input
         let expiresAtStr: string | null = null;
@@ -116,9 +116,28 @@ export function ProductFormDialog({
           expiresAt: expiresAtStr,
         });
       } else {
-        setForm(EMPTY_FORM);
+        setForm(initialName ? { ...EMPTY_FORM, name: initialName } : EMPTY_FORM);
       }
     }
+  }, [open, product, initialName]);
+
+  // Auto-fill the next sequential SKU (001 → 002 → 003 …) for new products.
+  useEffect(() => {
+    if (!open || product) return;
+    let cancelled = false;
+
+    getNextSkuForCurrentOrganization()
+      .then(({ sku }) => {
+        if (cancelled || !sku || skuTouchedRef.current) return;
+        setForm((prev) => ({ ...prev, sku }));
+      })
+      .catch(() => {
+        /* non-fatal — user can type the SKU manually */
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [open, product]);
 
   function setField<K extends keyof ProductFormInput>(key: K, value: ProductFormInput[K]) {
@@ -139,7 +158,7 @@ export function ProductFormDialog({
         return;
       }
 
-      onSuccess({ id: result.productId!, isNew: !isEditing });
+      onSuccess({ id: result.productId!, isNew: !isEditing }, form);
       onOpenChange(false);
     });
   }
@@ -174,10 +193,18 @@ export function ProductFormDialog({
               <Input
                 id="pf-sku"
                 value={form.sku}
-                onChange={(e) => setField("sku", e.target.value)}
-                placeholder={language === "ur" ? "مثال: PROD-001" : "e.g. PROD-001"}
+                onChange={(e) => {
+                  skuTouchedRef.current = true;
+                  setField("sku", e.target.value);
+                }}
+                placeholder={language === "ur" ? "مثال: 001" : "e.g. 001"}
                 required
               />
+              <p className="text-xs text-zinc-500">
+                {language === "ur"
+                  ? "خودکار — اگلا نمبر خود آ جائے گا (آپ تبدیل کر سکتے ہیں)"
+                  : "Auto-generated — the next number fills in automatically (you can change it)"}
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="pf-name">{language === "ur" ? "مصنوع کا نام *" : "Product Name *"}</Label>
@@ -205,24 +232,19 @@ export function ProductFormDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="pf-niche">{t("product.niche.label")}</Label>
-              <Select
-                value={form.niche ?? "__none__"}
-                onValueChange={(val) =>
-                  setField("niche", val === "__none__" ? null : val)
-                }
-              >
-                <SelectTrigger id="pf-niche">
-                  <SelectValue placeholder={language === "ur" ? "نوع منتخب کریں..." : "Select niche..."} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">{language === "ur" ? "— غیر متعین —" : "— Not set —"}</SelectItem>
-                  {PRODUCT_NICHE_KEYS.map((key) => (
-                    <SelectItem key={key} value={key}>
-                      {t(`product.niche.${key}`)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Input
+                id="pf-niche"
+                value={form.niche ?? ""}
+                onChange={(e) => setField("niche", e.target.value || null)}
+                placeholder={language === "ur" ? "مثال: لوکل، چائنا" : "e.g. Local, China"}
+                list="pf-niche-suggestions"
+                maxLength={80}
+              />
+              <datalist id="pf-niche-suggestions">
+                <option value="Local" />
+                <option value="China" />
+                <option value="Imported" />
+              </datalist>
               <p className="text-xs text-zinc-500">{t("product.niche.hint")}</p>
             </div>
           </div>

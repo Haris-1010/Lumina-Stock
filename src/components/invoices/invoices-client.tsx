@@ -2,8 +2,10 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { Download, ExternalLink, Search, Trash2, ReceiptText, Filter } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { ExternalLink, Search, Trash2, ReceiptText, Filter, Pencil, Wallet } from "lucide-react";
+import { InvoicePayDialog } from "@/components/invoices/invoice-pay-dialog";
+import { InvoicePdfButton, InvoicePrintButton } from "@/components/invoices/invoice-print-button";
+import { InvoiceEditDialog } from "@/components/invoices/invoice-edit-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TablePagination } from "@/components/ui/table-pagination";
@@ -18,10 +20,7 @@ import {
 import { useI18n } from "@/components/providers/i18n-provider";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { InvoiceListItem } from "@/types";
-import type { SupportedInvoiceGateway } from "@/lib/invoice-gateways";
 import { deleteInvoiceForCurrentOrganization } from "@/lib/actions/invoices";
-
-type GatewayState = Record<string, SupportedInvoiceGateway>;
 
 interface DeleteInvoiceResult {
   success?: boolean;
@@ -50,14 +49,21 @@ function invoiceStatusBadge(status: InvoiceListItem["status"], language: "en" | 
   return <span className={`${base} bg-zinc-100 text-zinc-500 dark:bg-zinc-800`}>{label}</span>;
 }
 
+/** Sales invoices made from a bill are edited on the sale screen, with items. */
+function isSaleBill(invoice: InvoiceListItem) {
+  return invoice.type === "SALES" && Boolean(invoice.salesOrderId);
+}
+
 export function InvoicesClient({
   invoices,
   canDeleteInvoices,
   canManageInvoicePayments,
+  canEditInvoices = false,
 }: {
   invoices: InvoiceListItem[];
   canDeleteInvoices: boolean;
   canManageInvoicePayments: boolean;
+  canEditInvoices?: boolean;
 }) {
   const { language } = useI18n();
   const [localInvoices, setLocalInvoices] = useState<InvoiceListItem[]>(invoices);
@@ -66,8 +72,8 @@ export function InvoicesClient({
   const [statusFilter, setStatusFilter] = useState<"ALL" | InvoiceListItem["status"]>("ALL");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [gatewayByInvoice, setGatewayByInvoice] = useState<GatewayState>({});
-  const [loadingInvoiceId, setLoadingInvoiceId] = useState<string | null>(null);
+  const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
+  const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const [pendingDeleteInvoiceId, setPendingDeleteInvoiceId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -81,7 +87,6 @@ export function InvoicesClient({
         allStatus: "تمام اسٹیٹس",
         details: "تفصیل",
         download: "ڈاؤن لوڈ",
-        payNow: "ابھی ادا کریں",
         orderRef: "آرڈر",
         supplier: "سپلائر",
         noData: "کوئی انوائس موجود نہیں۔",
@@ -92,6 +97,8 @@ export function InvoicesClient({
         deleteWarning: "جزوی یا مکمل ادا شدہ انوائس حذف نہیں کی جا سکتی۔",
         cancel: "منسوخ",
         confirmDelete: "حذف کریں",
+        pay: "ادائیگی",
+        paid: (n: string) => `${n} کی ادائیگی محفوظ ہو گئی۔`,
         deleted: (invoiceNumber: string) => `${invoiceNumber} حذف کر دی گئی۔`,
       }
     : {
@@ -102,7 +109,6 @@ export function InvoicesClient({
         allStatus: "All Status",
         details: "Details",
         download: "Download",
-        payNow: "Pay Now",
         orderRef: "Order",
         supplier: "Supplier",
         noData: "No invoices found.",
@@ -113,8 +119,15 @@ export function InvoicesClient({
         deleteWarning: "Partially or fully paid invoices cannot be deleted.",
         cancel: "Cancel",
         confirmDelete: "Delete",
+        pay: "Pay",
+        paid: (n: string) => `Payment saved for ${n}.`,
         deleted: (invoiceNumber: string) => `${invoiceNumber} has been deleted.`,
       };
+
+  const payingInvoice = localInvoices.find((invoice) => invoice.id === payingInvoiceId) || null;
+  /** Unpaid and partly paid invoices can take a payment right from the list */
+  const canTakePayment = (invoice: InvoiceListItem) =>
+    canManageInvoicePayments && invoice.balanceAmount > 0 && invoice.status !== "CANCELLED" && invoice.status !== "DRAFT";
 
   const pendingDeleteInvoice = localInvoices.find((invoice) => invoice.id === pendingDeleteInvoiceId) || null;
 
@@ -142,54 +155,6 @@ export function InvoicesClient({
     const start = (safePage - 1) * pageSize;
     return filteredInvoices.slice(start, start + pageSize);
   }, [filteredInvoices, safePage, pageSize]);
-
-  async function handleCheckout(invoiceId: string) {
-    try {
-      setLoadingInvoiceId(invoiceId);
-      const gateway = gatewayByInvoice[invoiceId] || "STRIPE";
-
-      const response = await fetch(`/api/invoices/${invoiceId}/checkout`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gateway }),
-      });
-
-      const payload = (await response.json()) as {
-        checkoutUrl?: string;
-        checkoutMethod?: "GET" | "POST";
-        postFields?: Record<string, string> | null;
-        error?: string;
-      };
-      if (!response.ok || !payload.checkoutUrl) {
-        throw new Error(payload.error || "Unable to start checkout.");
-      }
-
-      if (payload.checkoutMethod === "POST" && payload.postFields) {
-        const form = document.createElement("form");
-        form.method = "POST";
-        form.action = payload.checkoutUrl;
-        form.style.display = "none";
-
-        for (const [key, value] of Object.entries(payload.postFields)) {
-          const input = document.createElement("input");
-          input.type = "hidden";
-          input.name = key;
-          input.value = value;
-          form.appendChild(input);
-        }
-
-        document.body.appendChild(form);
-        form.submit();
-        return;
-      }
-
-      window.location.assign(payload.checkoutUrl);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Checkout failed.";
-      window.alert(message);
-      setLoadingInvoiceId(null);
-    }
-  }
 
   function handleDeleteInvoice() {
     if (!pendingDeleteInvoiceId) return;
@@ -290,7 +255,6 @@ export function InvoicesClient({
             <div className="px-5 py-12 text-center text-sm text-zinc-400 dark:text-zinc-500">{labels.noData}</div>
           ) : (
             paginatedInvoices.map((invoice) => {
-              const canPay = canManageInvoicePayments && invoice.balanceAmount > 0 && invoice.status !== "CANCELLED";
               const canDelete = canDeleteInvoices && invoice.paidAmount <= 0 && invoice.status !== "PAID" && invoice.status !== "PARTIALLY_PAID";
               return (
                 <div key={invoice.id} className="p-4 space-y-2">
@@ -320,16 +284,26 @@ export function InvoicesClient({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {canTakePayment(invoice) && (
+                      <button onClick={() => { setFeedback(null); setPayingInvoiceId(invoice.id); }} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">
+                        <Wallet className="h-3 w-3" />{labels.pay}
+                      </button>
+                    )}
                     <Link href={`/invoices/${invoice.id}`} className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                       <ExternalLink className="h-3 w-3" />View
                     </Link>
-                    <a href={`/api/invoices/${invoice.id}/download`} className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                      <Download className="h-3 w-3" />PDF
-                    </a>
-                    {canPay && (
-                      <button onClick={() => handleCheckout(invoice.id)} disabled={loadingInvoiceId === invoice.id} className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 disabled:opacity-40">
-                        {loadingInvoiceId === invoice.id ? "…" : labels.payNow}
-                      </button>
+                    <InvoicePrintButton invoiceId={invoice.id} language={language} compact />
+                    <InvoicePdfButton invoiceId={invoice.id} compact />
+                    {canEditInvoices && invoice.status !== "CANCELLED" && (
+                      isSaleBill(invoice) ? (
+                        <Link href={`/cashier?editSale=${invoice.salesOrderId}`} className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                          <Pencil className="h-3 w-3" />Edit
+                        </Link>
+                      ) : (
+                        <button onClick={() => setEditingInvoiceId(invoice.id)} className="inline-flex items-center gap-1 rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                          <Pencil className="h-3 w-3" />Edit
+                        </button>
+                      )
                     )}
                     {canDeleteInvoices && (
                       <button onClick={() => { setFeedback(null); setPendingDeleteInvoiceId(invoice.id); }} disabled={!canDelete || isPending} className="ml-auto inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40 disabled:opacity-30">
@@ -345,10 +319,10 @@ export function InvoicesClient({
 
         {/* Desktop: table */}
         <div className="hidden md:block overflow-x-auto">
-        <div className="min-w-[900px]">
+        <div className="min-w-[980px]">
         {/* Column headers */}
-        <div className="grid grid-cols-[1.4fr_90px_130px_110px_110px_100px_100px_110px] px-5 py-2 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/20">
-          {["Invoice", "Type", "Status", "Issue Date", "Due Date", "Total", "Paid", "Balance"].map((h, i) => (
+        <div className="grid grid-cols-[1.4fr_90px_130px_110px_110px_100px_100px_110px_76px] px-5 py-2 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/20">
+          {["Invoice", "Type", "Status", "Issue Date", "Due Date", "Total", "Paid", "Balance", ""].map((h, i) => (
             <span key={i} className={`text-[11px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500 ${i >= 5 ? "text-right" : ""}`}>{h}</span>
           ))}
         </div>
@@ -357,14 +331,12 @@ export function InvoicesClient({
           <div className="px-5 py-12 text-center text-sm text-zinc-400 dark:text-zinc-500">{labels.noData}</div>
         ) : (
           paginatedInvoices.map((invoice) => {
-            const selectedGateway = gatewayByInvoice[invoice.id] || "STRIPE";
-            const canPay = canManageInvoicePayments && invoice.balanceAmount > 0 && invoice.status !== "CANCELLED";
             const canDelete = canDeleteInvoices && invoice.paidAmount <= 0 && invoice.status !== "PAID" && invoice.status !== "PARTIALLY_PAID";
 
             return (
               <div
                 key={invoice.id}
-                className="group relative grid grid-cols-[1.4fr_90px_130px_110px_110px_100px_100px_110px] items-center px-5 py-3 border-b border-zinc-100/60 dark:border-zinc-800/40 last:border-0 hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
+                className="group relative grid grid-cols-[1.4fr_90px_130px_110px_110px_100px_100px_110px_76px] items-center px-5 py-3 border-b border-zinc-100/60 dark:border-zinc-800/40 last:border-0 hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
               >
                 {/* Invoice number */}
                 <div className="flex items-center gap-2 min-w-0">
@@ -408,8 +380,21 @@ export function InvoicesClient({
                   {formatCurrency(invoice.balanceAmount)}
                 </span>
 
+                {/* Pay — always visible for unpaid / partly paid */}
+                <div className="flex justify-end">
+                  {canTakePayment(invoice) && (
+                    <button
+                      onClick={() => { setFeedback(null); setPayingInvoiceId(invoice.id); }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+                    >
+                      <Wallet className="h-3 w-3" />
+                      {labels.pay}
+                    </button>
+                  )}
+                </div>
+
                 {/* Actions — absolute overlay so they don't shift Balance column */}
-                <div className="absolute right-0 top-0 bottom-0 flex items-center gap-1 pr-3 opacity-0 group-hover:opacity-100 transition-opacity bg-white/95 dark:bg-zinc-900/95 rounded-r-2xl pl-6">
+                <div className="pointer-events-none absolute right-[84px] top-0 bottom-0 flex items-center gap-1 pr-2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 transition-opacity bg-white/95 dark:bg-zinc-900/95 pl-6">
                   <Link
                     href={`/invoices/${invoice.id}`}
                     className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
@@ -417,21 +402,27 @@ export function InvoicesClient({
                     <ExternalLink className="h-3 w-3" />
                     View
                   </Link>
-                  <a
-                    href={`/api/invoices/${invoice.id}/download`}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
-                  >
-                    <Download className="h-3 w-3" />
-                    PDF
-                  </a>
-                  {canPay && (
-                    <button
-                      onClick={() => handleCheckout(invoice.id)}
-                      disabled={loadingInvoiceId === invoice.id}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 transition-colors disabled:opacity-40"
-                    >
-                      {loadingInvoiceId === invoice.id ? "…" : labels.payNow}
-                    </button>
+                  <InvoicePrintButton invoiceId={invoice.id} language={language} compact />
+                  <InvoicePdfButton invoiceId={invoice.id} compact />
+                  {canEditInvoices && invoice.status !== "CANCELLED" && (
+                    isSaleBill(invoice) ? (
+                      <Link
+                        href={`/cashier?editSale=${invoice.salesOrderId}`}
+                        title="Open this bill on the sale screen to add, remove or change items"
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </Link>
+                    ) : (
+                      <button
+                        onClick={() => setEditingInvoiceId(invoice.id)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </button>
+                    )
                   )}
                   {canDeleteInvoices && (
                     <button
@@ -450,6 +441,27 @@ export function InvoicesClient({
         </div>
         </div>
       </div>
+
+      <InvoiceEditDialog
+        invoiceId={editingInvoiceId}
+        open={editingInvoiceId !== null}
+        onOpenChange={(open) => { if (!open) setEditingInvoiceId(null); }}
+        onSaved={(id, saved) =>
+          setLocalInvoices((prev) => prev.map((inv) => (inv.id === id ? { ...inv, ...saved } : inv)))
+        }
+      />
+
+      <InvoicePayDialog
+        invoice={payingInvoice}
+        language={language}
+        onClose={() => setPayingInvoiceId(null)}
+        onPaid={(id, result) => {
+          const number = localInvoices.find((inv) => inv.id === id)?.invoiceNumber ?? "invoice";
+          setLocalInvoices((prev) => prev.map((inv) => (inv.id === id ? { ...inv, ...result } : inv)));
+          setPayingInvoiceId(null);
+          setFeedback({ type: "success", message: labels.paid(number) });
+        }}
+      />
 
       <TablePagination
         page={safePage}

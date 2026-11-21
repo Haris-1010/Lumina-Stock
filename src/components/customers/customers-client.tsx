@@ -362,18 +362,14 @@ export function CustomersClient({
           <form onSubmit={handleFormSubmit} className="space-y-4 mt-2">
             {formError && <p className="text-sm text-red-600 bg-red-50 dark:bg-red-950/30 rounded-md px-3 py-2">{formError}</p>}
             <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2 space-y-1.5"><Label>Customer code</Label><Input value={form.code ?? ""} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="Defaults to customer ID" /></div>
+              <div className="col-span-2 space-y-1.5"><Label>Customer code</Label><Input value={form.code ?? ""} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="Auto: C-001, C-002 … (blank = next code)" /></div>
               <div className="col-span-2 space-y-1.5">
                 <Label>Name *</Label>
                 <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Customer or business name" required />
               </div>
-              <div className="space-y-1.5">
-                <Label>Email</Label>
-                <Input type="email" value={form.email ?? ""} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="email@example.com" />
-              </div>
-              <div className="space-y-1.5">
+              <div className="col-span-2 space-y-1.5">
                 <Label>Phone</Label>
-                <Input value={form.phone ?? ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+1 555 000 0000" />
+                <Input type="tel" value={form.phone ?? ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0300 1234567" />
               </div>
               <div className="col-span-2 space-y-1.5">
                 <Label>Address</Label>
@@ -386,10 +382,6 @@ export function CustomersClient({
               <div className="space-y-1.5">
                 <Label>Payment Terms (days)</Label>
                 <Input type="number" min={0} step={1} value={form.paymentTerms ?? 30} onChange={(e) => setForm({ ...form, paymentTerms: parseInt(e.target.value) || 30 })} />
-              </div>
-              <div className="col-span-2 space-y-1.5">
-                <Label>Notes</Label>
-                <Input value={form.notes ?? ""} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Internal notes..." />
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">

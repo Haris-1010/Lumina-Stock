@@ -17,6 +17,7 @@ import {
   Truck,
   Database,
   HardHat,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { LuminaLogomark } from "@/components/brand/lumina-logo";
@@ -40,6 +41,7 @@ const navigation: NavigationItem[] = [
   { key: "nav.salesHistory", href: "/sales", icon: ScrollText, permissionKey: "sales" },
   { key: "nav.returns", href: "/returns", icon: RotateCcw, permissionKey: "returns" },
   { key: "nav.customers", href: "/customers", icon: Users, permissionKey: "customers" },
+  { key: "nav.loans", href: "/loans", icon: Wallet, permissionKey: "customers" },
   { key: "nav.suppliers", href: "/suppliers", icon: Truck, permissionKey: "inventory" },
   { key: "nav.purchases", label: "Purchases", href: "/purchase-orders", icon: FileText, permissionKey: "purchaseOrders" },
   { key: "nav.invoices", href: "/invoices", icon: ReceiptText, permissionKey: "invoices" },

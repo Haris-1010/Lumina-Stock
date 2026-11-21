@@ -33,8 +33,8 @@ export const DEFAULT_CUSTOMER_COLUMNS: EntityColumnConfig = {
 export const DEFAULT_SUPPLIER_COLUMNS: EntityColumnConfig = {
   columns: [
     { key: "name", visible: true, order: 0, width: 180, label: "Name" },
-    { key: "contact", visible: true, order: 1, width: 160, label: "Contact" },
-    { key: "email", visible: true, order: 2, width: 200, label: "Email" },
+    { key: "contact", visible: true, order: 1, width: 160, label: "Contact Person" },
+    { key: "email", visible: true, order: 2, width: 160, label: "Phone" },
     { key: "productCount", visible: true, order: 3, width: 90, label: "Products", type: "computed", formula: "productCount" },
     { key: "poCount", visible: true, order: 4, width: 80, label: "POs", type: "computed", formula: "poCount" },
     { key: "actions", visible: true, order: 99, width: 120, label: "Actions" },
@@ -88,8 +88,8 @@ export const BUILTIN_COLUMN_LABELS: Record<string, Record<string, string>> = {
   },
   suppliers: {
     name: "Name",
-    contact: "Contact",
-    email: "Email",
+    contact: "Contact Person",
+    email: "Phone",
     performanceRating: "Rating",
     productCount: "Products",
     poCount: "POs",

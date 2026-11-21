@@ -170,6 +170,47 @@ export async function updateProductForCurrentOrganization(
   return { success: true, productId };
 }
 
+/**
+ * Returns the next sequential SKU for the current organization.
+ * e.g. if the highest existing SKU ends in "001", the next one is "002".
+ * The prefix and zero-padding of the highest SKU are preserved ("PROD-007" → "PROD-008").
+ * Falls back to "001" for a fresh inventory.
+ */
+export async function getNextSkuForCurrentOrganization(): Promise<{ sku: string }> {
+  let orgId: string;
+  try {
+    const profile = await requireActionPermission("inventoryEdit");
+    orgId = profile.user.organizationId;
+  } catch {
+    return { sku: "" };
+  }
+
+  // Includes soft-deleted rows: the sku+organization unique constraint still applies to them.
+  const products = await db.product.findMany({
+    where: { organizationId: orgId },
+    select: { sku: true },
+  });
+
+  let maxNumber = 0;
+  let prefix = "";
+  let width = 3;
+
+  for (const { sku } of products) {
+    const match = /^(.*?)(\d+)$/.exec(sku.trim());
+    if (!match) continue;
+    const value = parseInt(match[2], 10);
+    if (Number.isNaN(value)) continue;
+    if (value > maxNumber || (value === maxNumber && match[2].length > width)) {
+      maxNumber = value;
+      prefix = match[1];
+      width = match[2].length;
+    }
+  }
+
+  const next = maxNumber + 1;
+  return { sku: `${prefix}${String(next).padStart(Math.max(width, 3), "0")}` };
+}
+
 export async function getSupplierOptionsForCurrentOrganization() {
   const profile = await requireActionPermission("inventoryEdit");
   return db.supplier.findMany({

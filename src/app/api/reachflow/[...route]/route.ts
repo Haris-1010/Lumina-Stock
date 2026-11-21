@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireApiSession } from "@/lib/api-session";
 
 const REACHFLOW_BASE = process.env.REACHFLOW_BASE_URL ?? "http://localhost:4300";
 const REACHFLOW_KEY = process.env.REACHFLOW_API_KEY ?? "";
 
 async function proxy(req: NextRequest, params: Promise<{ route: string[] }>) {
+  // The upstream call carries our ReachFlow API key, so only signed-in users
+  // with marketing access may use this proxy.
+  const auth = await requireApiSession({ page: "marketing" });
+  if (auth.response) return auth.response;
+
   const { route } = await params;
   const path = route.join("/");
   const search = req.nextUrl.search;

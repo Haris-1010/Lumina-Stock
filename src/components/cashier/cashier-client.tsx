@@ -3,13 +3,18 @@
 import { getCurrentOrganizationBranding } from "@/lib/actions/organization-settings";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ArrowDown, Clock, Minus, Plus, Printer, Search, ShoppingCart, Trash2, TrendingUp, User, WifiOff, X } from "lucide-react";
+import { ArrowDown, Clock, Coins, Minus, Pause, Play, Plus, Printer, Search, ShoppingCart, Trash2, Sigma, TrendingUp, User, Wallet, WifiOff, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TablePagination } from "@/components/ui/table-pagination";
 import {
   completeCashierSaleForCurrentOrganization,
+  updateCashierSaleForCurrentOrganization,
+  type CashierSaleForEdit,
   getPreviousPricesForCustomer,
+  updateProductCostPriceFromCashier,
   type CashierCustomer,
   type CashierSaleReceipt,
   type CashierSaleUnit,
@@ -25,6 +30,9 @@ import {
   generatePendingId,
 } from "@/lib/offline-storage";
 import { useOnlineStatus } from "@/hooks/use-online-status";
+import { formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
+import { ProductFormDialog } from "@/components/inventory/product-form-dialog";
+import { getSupplierOptionsForCurrentOrganization, type ProductFormInput } from "@/lib/actions/inventory";
 
 interface CashierProduct {
   id: string;
@@ -52,6 +60,49 @@ interface CartLine {
 
 function toMoney(value: number) {
   return Number(value.toFixed(2));
+}
+
+/** A bill parked for a customer who hasn't decided yet (kept on this device). */
+interface HeldBill {
+  id: string;
+  savedAtIso: string;
+  customer: CashierCustomer | null;
+  cart: CartLine[];
+}
+
+const HELD_BILLS_KEY = "lumina-held-bills:v1";
+
+function readHeldBills(key: string): HeldBill[] {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? (parsed as HeldBill[]).filter((bill) => bill && typeof bill.id === "string" && Array.isArray(bill.cart))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeHeldBills(key: string, bills: HeldBill[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(bills));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** YYYY-MM-DD in local time, for <input type="date"> */
+function toDateInputValue(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function formatShortDate(value: string | null | undefined) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getFullYear()).slice(-2)}`;
 }
 
 function escapeHtml(value: string) {
@@ -118,12 +169,16 @@ export function CashierClient({
   customers,
   currencyCode,
   canCheckout,
+  canEditInventory = false,
   isAdmin = true,
+  title,
   cashierName: propCashierName,
   organizationName: propOrganizationName,
   orgLogoUrl: initialLogoUrl,
   orgAddress: initialAddress,
   orgPhone: initialPhone,
+  editSale = null,
+  editError = null,
 }: {
   mode?: "pos" | "history";
   initialProducts: CashierProduct[];
@@ -131,14 +186,24 @@ export function CashierClient({
   customers: CashierCustomer[];
   currencyCode: string;
   canCheckout: boolean;
+  /** May change cost prices and add new products from the sales screen */
+  canEditInventory?: boolean;
   isAdmin?: boolean;
+  /** Page title shown at the top-left, with the sale tools at the top-right */
+  title?: string;
   cashierName?: string;
   organizationName?: string;
   orgLogoUrl?: string | null;
   orgAddress?: string | null;
   orgPhone?: string | null;
+  /** A saved bill opened from Invoices → Edit; saving updates it instead of making a new bill */
+  editSale?: CashierSaleForEdit | null;
+  /** Why the bill asked for could not be opened for editing */
+  editError?: string | null;
 }) {
   const { language } = useI18n();
+  const router = useRouter();
+  const [editingSale, setEditingSale] = useState<CashierSaleForEdit | null>(editSale);
   const [products, setProducts] = useState<CashierProduct[]>(initialProducts);
   const [saleHistory, setSaleHistory] = useState<CashierSaleReceipt[]>(initialSaleHistory);
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(
@@ -150,26 +215,66 @@ export function CashierClient({
   const [historyPageSize, setHistoryPageSize] = useState(10);
 
   const [search, setSearch] = useState("");
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [cart, setCart] = useState<CartLine[]>(() =>
+    (editSale?.lines ?? []).map((line) => ({
+      productId: line.productId,
+      sku: line.sku,
+      name: line.name,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      costPrice: line.costPrice,
+      saleUnit: line.saleUnit,
+      // What this bill already took counts as available while editing it
+      maxStock: (initialProducts.find((p) => p.id === line.productId)?.currentStock ?? 0) + line.stockUnitsInBill,
+      discountPct: line.discountPct,
+    }))
+  );
   const [quantityDraftByProductId, setQuantityDraftByProductId] = useState<
     Record<string, string>
   >({});
 
 
   // Customer selector
-  const [selectedCustomer, setSelectedCustomer] = useState<CashierCustomer | null>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<CashierCustomer | null>(
+    () => (editSale?.customerId ? customers.find((c) => c.id === editSale.customerId) ?? null : null)
+  );
   const [customerSearch, setCustomerSearch] = useState("");
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [showProductDropdown, setShowProductDropdown] = useState(false);
 
   // Previous price lookup
   const [previousPrices, setPreviousPrices] = useState<Record<string, number>>({});
+  const [previousPriceDates, setPreviousPriceDates] = useState<Record<string, string>>({});
   const [previousPricesLoading, setPreviousPricesLoading] = useState(false);
   const previousPricesGenerationRef = useRef(0);
 
+  // Cart line the cashier last worked on — its cost and profit show in the cart's corner
+  const [activeLineId, setActiveLineId] = useState<string | null>(null);
+  const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
+  const [savingCostId, setSavingCostId] = useState<string | null>(null);
+
+  // Payment: amount received now; the rest becomes the customer's loan
+  const [paidNowInput, setPaidNowInput] = useState(() =>
+    editSale && editSale.paidAmount < editSale.totalAmount ? String(editSale.paidAmount) : ""
+  );
+  const [dueDateInput, setDueDateInput] = useState(() =>
+    editSale?.dueDateIso && editSale.paidAmount < editSale.totalAmount ? editSale.dueDateIso.slice(0, 10) : ""
+  );
+
+  // Held bills for waiting customers
+  const heldBillsKey = `${HELD_BILLS_KEY}:${propOrganizationName ?? "default"}`;
+  const [heldBills, setHeldBills] = useState<HeldBill[]>([]);
+  const [showHeldBills, setShowHeldBills] = useState(false);
+
+  // Add a product that isn't in inventory yet, straight from the product search
+  const [addProductOpen, setAddProductOpen] = useState(false);
+  const [addProductName, setAddProductName] = useState("");
+  const [supplierOptions, setSupplierOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const justAddedProductRef = useRef<string | null>(null);
+
   const [feedback, setFeedback] = useState<
     { type: "success" | "error"; message: string } | null
-  >(null);
+  >(editError ? { type: "error", message: editError } : null);
   const [isPending, startTransition] = useTransition();
   const searchRef = useRef<HTMLInputElement>(null);
   const quantityRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -177,6 +282,9 @@ export function CashierClient({
   const discountRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const checkoutLock = useRef(false);
   const checkoutRef = useRef<() => void>(() => {});
+  const holdBillRef = useRef<() => void>(() => {});
+  // Keys the user picked on Settings → Keyboard Shortcuts
+  const shortcuts = useShortcutBindings();
   const [highlightedProduct, setHighlightedProduct] = useState(0);
   const [productKeyboardSelection, setProductKeyboardSelection] = useState(false);
   const customerSearchRef = useRef<HTMLInputElement>(null);
@@ -214,13 +322,19 @@ export function CashierClient({
           }
         }
       }
-      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      if (matchesCombo(event, shortcuts["cashier.checkout"])) {
         event.preventDefault();
         if (!event.repeat) checkoutRef.current();
-      } else if (event.key === "F2") {
+      } else if (matchesCombo(event, shortcuts["cashier.focusSearch"])) {
         event.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
+      } else if (matchesCombo(event, shortcuts["cashier.holdBill"])) {
+        event.preventDefault();
+        if (!event.repeat) holdBillRef.current();
+      } else if (matchesCombo(event, shortcuts["cashier.heldBills"])) {
+        event.preventDefault();
+        if (!event.repeat) setShowHeldBills((v) => !v);
       }
     };
     document.addEventListener("keydown", onKey);
@@ -233,7 +347,7 @@ export function CashierClient({
       document.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", onBlur);
     };
-  }, [mode]);
+  }, [mode, shortcuts]);
 
   useEffect(() => {
     if (mode === "pos" && !isPending && cart.length === 0 && selectedReceiptId) {
@@ -276,6 +390,8 @@ export function CashierClient({
           const result = await completeCashierSaleForCurrentOrganization({
             items: sale.items,
             customerId: sale.customerId ?? null,
+            paidAmount: sale.paidAmount ?? null,
+            dueDateIso: sale.dueDateIso ?? null,
           });
           if (!result.error && result.receipt) {
             removePendingSale(sale.id);
@@ -296,6 +412,7 @@ export function CashierClient({
   const fetchPreviousPrices = useCallback(async (customerId: string, productIds: string[]) => {
     if (!customerId || productIds.length === 0) {
       setPreviousPrices({});
+      setPreviousPriceDates({});
       return;
     }
     const gen = ++previousPricesGenerationRef.current;
@@ -304,9 +421,11 @@ export function CashierClient({
       const result = await getPreviousPricesForCustomer({ customerId, productIds });
       if (gen !== previousPricesGenerationRef.current) return; // stale
       setPreviousPrices(result.prices ?? {});
+      setPreviousPriceDates(result.dates ?? {});
     } catch {
       if (gen !== previousPricesGenerationRef.current) return;
       setPreviousPrices({});
+      setPreviousPriceDates({});
     } finally {
       if (gen === previousPricesGenerationRef.current) setPreviousPricesLoading(false);
     }
@@ -316,6 +435,7 @@ export function CashierClient({
   useEffect(() => {
     if (!selectedCustomer) {
       setPreviousPrices({});
+      setPreviousPriceDates({});
       return;
     }
     const productIds = cartProductIds ? cartProductIds.split(",") : [];
@@ -323,6 +443,11 @@ export function CashierClient({
   }, [selectedCustomer, cartProductIds, fetchPreviousPrices]);
 
   const isOnline = useOnlineStatus(syncPendingSales);
+
+  useEffect(() => {
+    if (mode !== "pos") return;
+    setHeldBills(readHeldBills(heldBillsKey));
+  }, [mode, heldBillsKey]);
 
   useEffect(() => {
     if (products.length > 0) {
@@ -377,7 +502,7 @@ export function CashierClient({
             noSlipSelected: "کسی سیلز سلپ کو دیکھنے کے لیے ہسٹری سے منتخب کریں۔",
             noSlipHistory: "ابھی تک کوئی سیلز سلپ موجود نہیں ہے۔",
             historyTitle: "سیلز سلپ ہسٹری",
-            historySearchPlaceholder: "آرڈر نمبر، SKU، یا آئٹم سے تلاش کریں",
+            historySearchPlaceholder: "بل، کسٹمر کے نام، SKU یا آئٹم سے تلاش کریں",
             historyOrder: "آرڈر",
             historyDate: "تاریخ",
             historyItems: "آئٹمز",
@@ -446,7 +571,7 @@ export function CashierClient({
             noSlipSelected: "Select a sale slip from history to view its details.",
             noSlipHistory: "No sale slips available yet.",
             historyTitle: "Sales Slip History",
-            historySearchPlaceholder: "Search by order number, SKU, or item name",
+            historySearchPlaceholder: "Search by bill, customer name, SKU, or item",
             historyOrder: "Order",
             historyDate: "Date",
             historyItems: "Items",
@@ -577,10 +702,45 @@ export function CashierClient({
     [subtotal, totalCost]
   );
 
+  // Cost and profit of the line the cashier is working on (falls back to the last line added)
+  const activeLine = cart.find((line) => line.productId === activeLineId) ?? cart[cart.length - 1] ?? null;
+  const activeLineCost = activeLine ? toMoney(toStockUnits(activeLine.saleUnit, activeLine.quantity) * activeLine.costPrice) : 0;
+  const activeLineProfit = activeLine
+    ? toMoney(toMoney(activeLine.quantity * activeLine.unitPrice * (1 - activeLine.discountPct / 100)) - activeLineCost)
+    : 0;
+
+  const paidNowParsed = paidNowInput.trim() === "" ? null : Number.parseFloat(paidNowInput);
+  const paidNowInvalid =
+    paidNowParsed !== null && (!Number.isFinite(paidNowParsed) || paidNowParsed < 0 || paidNowParsed > subtotal);
+  const paidNow =
+    paidNowParsed === null || !Number.isFinite(paidNowParsed)
+      ? subtotal
+      : toMoney(Math.min(subtotal, Math.max(0, paidNowParsed)));
+  const loanAmount = toMoney(Math.max(0, subtotal - paidNow));
+  const defaultDueDate = (() => {
+    const due = new Date();
+    due.setDate(due.getDate() + Math.max(0, selectedCustomer?.paymentTerms ?? 30));
+    return toDateInputValue(due);
+  })();
+  const effectiveDueDate = dueDateInput || defaultDueDate;
+
   const selectedReceipt = useMemo(
     () => saleHistory.find((entry) => entry.orderId === selectedReceiptId) || null,
     [saleHistory, selectedReceiptId]
   );
+
+  const historyGridColumns = isAdmin
+    ? "minmax(150px,1.3fr) minmax(150px,1.4fr) 60px 130px 110px 90px"
+    : "minmax(150px,1.3fr) minmax(150px,1.4fr) 60px 130px 90px";
+  const receiptGridColumns = [
+    "80px",
+    "minmax(0,1fr)",
+    "100px",
+    "100px",
+    ...(selectedReceipt && selectedReceipt.discountTotal > 0 ? ["60px"] : []),
+    "100px",
+    ...(isAdmin ? ["90px"] : []),
+  ].join(" ");
 
   const selectedTenderedAmount =
     selectedReceipt && selectedReceipt.orderId in tenderedByOrderId
@@ -601,7 +761,14 @@ export function CashierClient({
     if (!normalized) return saleHistory;
 
     return saleHistory.filter((entry) => {
+      // Bill / order number
       if (entry.orderNumber.toLowerCase().includes(normalized)) return true;
+
+      // Customer name (e.g. "Ahmed", "ali khan")
+      if (entry.customerName?.toLowerCase().includes(normalized)) return true;
+
+      // Cashier name — handy when several people run the counter
+      if (entry.cashierName?.toLowerCase().includes(normalized)) return true;
 
       return entry.items.some(
         (item) =>
@@ -634,6 +801,7 @@ export function CashierClient({
     }
 
     const existing = cart.find((line) => line.productId === product.id);
+    setActiveLineId(product.id);
     if (!existing) {
       setFeedback(null);
       setCart((prev) => [
@@ -646,7 +814,7 @@ export function CashierClient({
           unitPrice: toMoney(product.sellingPrice),
           costPrice: toMoney(product.costPrice ?? 0),
           saleUnit: "UNIT",
-          maxStock: product.currentStock,
+          maxStock: product.currentStock + (editingSale?.lines.find((l) => l.productId === product.id)?.stockUnitsInBill ?? 0),
           discountPct: 0,
         },
       ]);
@@ -681,6 +849,7 @@ export function CashierClient({
   }
 
   function decrementQuantity(productId: string) {
+    setActiveLineId(productId);
     clearQuantityDraft(productId);
     setCart((prev) => {
       const current = prev.find((line) => line.productId === productId);
@@ -703,6 +872,7 @@ export function CashierClient({
   }
 
   function incrementQuantity(productId: string) {
+    setActiveLineId(productId);
     const current = cart.find((line) => line.productId === productId);
     if (!current) return;
 
@@ -827,6 +997,186 @@ export function CashierClient({
     setCart((prev) => prev.filter((line) => line.productId !== productId));
   }
 
+  function resetSaleForm() {
+    setCart([]);
+    setSearch("");
+    setHighlightedProduct(0);
+    setProductKeyboardSelection(false);
+    setQuantityDraftByProductId({});
+    setSelectedCustomer(null);
+    setEditingCustomer(false);
+    setCustomerSearch("");
+    setPaidNowInput("");
+    setDueDateInput("");
+    setCostDrafts({});
+    setActiveLineId(null);
+  }
+
+  /** Stop editing a saved bill and go back to a fresh sale. */
+  function leaveEditMode() {
+    setEditingSale(null);
+    resetSaleForm();
+    router.replace("/cashier");
+  }
+
+  /** Save a new cost price for a cart product — updates Inventory too. */
+  function commitCostDraft(productId: string) {
+    const draft = costDrafts[productId];
+    if (draft === undefined) return;
+    setCostDrafts((prev) => {
+      const next = { ...prev };
+      delete next[productId];
+      return next;
+    });
+
+    const line = cart.find((l) => l.productId === productId);
+    if (!line || draft.trim() === "") return;
+    const parsed = Number.parseFloat(draft);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setFeedback({ type: "error", message: language === "ur" ? "لاگت درست درج کریں۔" : "Enter a valid cost price (0 or more)." });
+      return;
+    }
+    const value = toMoney(parsed);
+    const previous = line.costPrice;
+    if (value === previous) return;
+
+    const applyCost = (cost: number) => {
+      setCart((prev) => prev.map((l) => (l.productId === productId ? { ...l, costPrice: cost } : l)));
+      setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, costPrice: cost } : p)));
+    };
+    applyCost(value);
+    setSavingCostId(productId);
+    void updateProductCostPriceFromCashier(productId, value)
+      .then((result) => {
+        if (result.error) {
+          applyCost(previous);
+          setFeedback({ type: "error", message: result.error });
+        } else {
+          setFeedback({
+            type: "success",
+            message: language === "ur" ? `${line.name} کی لاگت انوینٹری میں اپڈیٹ ہو گئی۔` : `Cost price of ${line.name} updated in inventory.`,
+          });
+        }
+      })
+      .catch(() => {
+        applyCost(previous);
+        setFeedback({ type: "error", message: "Could not save the cost price. Check your connection." });
+      })
+      .finally(() => setSavingCostId(null));
+  }
+
+  function persistHeldBills(next: HeldBill[]) {
+    setHeldBills(next);
+    if (!writeHeldBills(heldBillsKey, next)) {
+      setFeedback({ type: "error", message: "Could not save held bills in this browser." });
+    }
+  }
+
+  function currentBillAsHeld(): HeldBill {
+    return {
+      id: generatePendingId("HOLD"),
+      savedAtIso: new Date().toISOString(),
+      customer: selectedCustomer,
+      cart: cart.map((line) => {
+        const draft = quantityDraftByProductId[line.productId];
+        const parsed = draft !== undefined ? Number.parseFloat(draft) : NaN;
+        return Number.isFinite(parsed) && parsed > 0 ? { ...line, quantity: normalizeEnteredQuantity(line.saleUnit, parsed) } : line;
+      }),
+    };
+  }
+
+  /** Park this bill for a waiting customer and start a fresh one. */
+  function holdCurrentBill() {
+    if (cart.length === 0) {
+      setFeedback({ type: "error", message: language === "ur" ? "ہولڈ کرنے سے پہلے آئٹم شامل کریں۔" : "Add items before holding a bill." });
+      return;
+    }
+    const bill = currentBillAsHeld();
+    persistHeldBills([bill, ...heldBills]);
+    resetSaleForm();
+    setFeedback({
+      type: "success",
+      message:
+        language === "ur"
+          ? `بل ہولڈ ہو گیا (${bill.customer?.name ?? "واک اِن"})۔ "ہولڈ بل" سے واپس کھولیں۔`
+          : `Bill held for ${bill.customer?.name ?? "walk-in customer"}. Open it again from Held bills.`,
+    });
+    focusField(customerSearchRef.current ?? searchRef.current);
+  }
+
+  /** Bring a held bill back. Whatever is in the cart now is held in its place. */
+  function recallHeldBill(id: string) {
+    const bill = heldBills.find((b) => b.id === id);
+    if (!bill) return;
+
+    let remaining = heldBills.filter((b) => b.id !== id);
+    if (cart.length > 0) remaining = [currentBillAsHeld(), ...remaining];
+
+    const productById = new Map(products.map((p) => [p.id, p]));
+    const restored = bill.cart
+      .filter((line) => productById.has(line.productId))
+      .map((line) => {
+        const product = productById.get(line.productId)!;
+        return { ...line, maxStock: product.currentStock, costPrice: toMoney(product.costPrice ?? line.costPrice) };
+      });
+    const dropped = bill.cart.length - restored.length;
+
+    persistHeldBills(remaining);
+    setCart(restored);
+    setQuantityDraftByProductId({});
+    setPaidNowInput("");
+    setDueDateInput("");
+    setSelectedCustomer(bill.customer ? customers.find((c) => c.id === bill.customer!.id) ?? bill.customer : null);
+    setEditingCustomer(false);
+    setCustomerSearch("");
+    setShowHeldBills(false);
+    setFeedback(
+      dropped > 0
+        ? { type: "error", message: `${dropped} item(s) on this bill are no longer in inventory and were removed.` }
+        : { type: "success", message: language === "ur" ? "ہولڈ بل کھل گیا۔" : `Held bill for ${bill.customer?.name ?? "walk-in customer"} opened.` }
+    );
+    requestAnimationFrame(() => focusField(searchRef.current));
+  }
+
+  function deleteHeldBill(id: string) {
+    persistHeldBills(heldBills.filter((b) => b.id !== id));
+  }
+
+  function openAddProduct() {
+    setAddProductName(search.trim());
+    setShowProductDropdown(false);
+    setAddProductOpen(true);
+    if (supplierOptions.length === 0) {
+      getSupplierOptionsForCurrentOrganization()
+        .then((options) => setSupplierOptions(options))
+        .catch(() => { /* supplier is optional */ });
+    }
+  }
+
+  function handleProductCreated(created: { id: string }, values: ProductFormInput) {
+    const product: CashierProduct = {
+      id: created.id,
+      sku: values.sku.trim(),
+      name: values.name.trim(),
+      category: values.category,
+      currentStock: Math.max(0, Math.floor(Number(values.currentStock) || 0)),
+      sellingPrice: toMoney(Number(values.sellingPrice) || 0),
+      costPrice: toMoney(Number(values.costPrice) || 0),
+    };
+    setProducts((prev) => [...prev.filter((p) => p.id !== product.id), product].sort((a, b) => a.name.localeCompare(b.name)));
+    setSearch("");
+    if (product.currentStock > 0) {
+      addProductToCart(product);
+      setFeedback({ type: "success", message: `${product.name} added to inventory and to this bill.` });
+      // The cart row renders after this update; focus its price once it exists.
+      justAddedProductRef.current = product.id;
+      setTimeout(() => focusField(priceRefs.current[product.id]), 80);
+    } else {
+      setFeedback({ type: "error", message: `${product.name} was added to inventory with 0 stock. Add stock before selling it.` });
+      requestAnimationFrame(() => focusField(searchRef.current));
+    }
+  }
+
   function handleQuickAddFromSearch(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -839,6 +1189,7 @@ export function CashierClient({
       event.preventDefault();
       const match = filteredProducts[highlightedProduct];
       if (match) selectProduct(match);
+      else if (event.key === "Enter" && canEditInventory && search.trim()) openAddProduct();
     } else if (event.key === "Escape") {
       setSearch("");
       setHighlightedProduct(0);
@@ -874,6 +1225,17 @@ export function CashierClient({
       focusField(quantityRefs.current[saleItems[invalidIndex].productId]);
       return;
     }
+    if (paidNowInvalid) {
+      setFeedback({ type: "error", message: language === "ur" ? "ادا شدہ رقم 0 اور کل رقم کے درمیان ہونی چاہیے۔" : "Paid amount must be between 0 and the bill total." });
+      return;
+    }
+    if (loanAmount > 0 && !selectedCustomer) {
+      setFeedback({ type: "error", message: language === "ur" ? "ادھار کے لیے کسٹمر منتخب کریں۔" : "Select a customer to give this bill on loan (credit)." });
+      focusField(customerSearchRef.current);
+      return;
+    }
+    const checkoutPaidAmount = loanAmount > 0 ? paidNow : null;
+    const checkoutDueDate = loanAmount > 0 ? effectiveDueDate : null;
     // Reserve the window during the keyboard/click gesture, before saving asynchronously.
     const printWindow = window.open("", "_blank", "width=420,height=760");
     if (!printWindow) {
@@ -883,6 +1245,13 @@ export function CashierClient({
     printWindow.document.body.textContent = "Preparing receipt…";
     checkoutLock.current = true;
     const tenderedAmount = 0;
+
+    if (editingSale && !isOnline) {
+      printWindow.close();
+      checkoutLock.current = false;
+      setFeedback({ type: "error", message: language === "ur" ? "بل میں تبدیلی کے لیے انٹرنیٹ ضروری ہے۔" : "You need to be online to save changes to a bill." });
+      return;
+    }
 
     // ── Offline path ──────────────────────────────────────────────────────
     if (!isOnline) {
@@ -903,6 +1272,10 @@ export function CashierClient({
         customerName: selectedCustomer?.name ?? null,
         organizationName: propOrganizationName ?? "",
         currencyCode,
+        customerId: selectedCustomer?.id ?? null,
+        paidAmount: checkoutPaidAmount ?? toMoney(checkoutGross - checkoutDiscount),
+        balanceAmount: checkoutPaidAmount === null ? 0 : toMoney(checkoutGross - checkoutDiscount - checkoutPaidAmount),
+        dueDateIso: checkoutDueDate ? new Date(`${checkoutDueDate}T23:59:59`).toISOString() : null,
         items: checkoutCart.map((line) => {
           const lineGross = toMoney(line.quantity * line.unitPrice);
           const discountAmount = toMoney(lineGross * line.discountPct / 100);
@@ -929,6 +1302,8 @@ export function CashierClient({
         tenderedAmount,
         customerName: selectedCustomer?.name ?? null,
         customerId: selectedCustomer?.id ?? null,
+        paidAmount: checkoutPaidAmount,
+        dueDateIso: checkoutDueDate,
         tempReceipt,
       });
 
@@ -953,14 +1328,7 @@ export function CashierClient({
         setTenderedByOrderId((prev) => ({ ...prev, [tempReceipt.orderId]: tenderedAmount }));
       }
 
-      setCart([]);
-      setSearch("");
-      setHighlightedProduct(0);
-    setProductKeyboardSelection(false);
-      setQuantityDraftByProductId({});
-      setSelectedCustomer(null);
-      setEditingCustomer(false);
-      setCustomerSearch("");
+      resetSaleForm();
       setFeedback({
         type: "success",
         message:
@@ -984,10 +1352,16 @@ export function CashierClient({
     // ── Online path ───────────────────────────────────────────────────────
     startTransition(async () => {
       try {
-      const result = await completeCashierSaleForCurrentOrganization({
+      const checkoutInput = {
         items: saleItems,
         customerId: selectedCustomer?.id ?? null,
-      });
+        paidAmount: checkoutPaidAmount,
+        dueDateIso: checkoutDueDate,
+      };
+      const savingEdit = editingSale;
+      const result = savingEdit
+        ? await updateCashierSaleForCurrentOrganization(savingEdit.orderId, checkoutInput)
+        : await completeCashierSaleForCurrentOrganization(checkoutInput);
 
       if (result.error || !result.receipt) {
         printWindow.close();
@@ -1034,15 +1408,19 @@ export function CashierClient({
         return next;
       });
 
-      setCart([]);
-      setSearch("");
-      setHighlightedProduct(0);
-    setProductKeyboardSelection(false);
-      setQuantityDraftByProductId({});
-      setSelectedCustomer(null);
-      setEditingCustomer(false);
-      setCustomerSearch("");
-      setFeedback({ type: "success", message: labels.saleSaved });
+      resetSaleForm();
+      if (savingEdit) {
+        setEditingSale(null);
+        router.replace("/cashier");
+        setFeedback({
+          type: "success",
+          message: language === "ur"
+            ? `بل ${savingEdit.orderNumber} اپ ڈیٹ ہو گیا اور اسٹاک درست کر دیا گیا۔`
+            : `Bill ${savingEdit.orderNumber} updated and stock adjusted.`,
+        });
+      } else {
+        setFeedback({ type: "success", message: labels.saleSaved });
+      }
       await handlePrintSlip(completedReceipt, printWindow);
       focusField(searchRef.current);
       } catch {
@@ -1055,6 +1433,7 @@ export function CashierClient({
   }
 
   useEffect(() => { checkoutRef.current = handleCheckout; });
+  useEffect(() => { holdBillRef.current = () => { if (cart.length > 0 && !isPending && !editingSale) holdCurrentBill(); }; });
 
   async function handlePrintSlip(targetReceipt: CashierSaleReceipt, reservedWindow?: Window) {
     const targetTenderedAmount =
@@ -1187,6 +1566,13 @@ export function CashierClient({
                 ? `<div class="line"><span>${escapeHtml(labels.changeDue)}</span><strong>${escapeHtml(formatMoney(printReceiptChangeDue))}</strong></div>`
                 : ""
             }
+            ${
+              (targetReceipt.balanceAmount ?? 0) > 0
+                ? `<div class="line"><span>${language === "ur" ? "ادا شدہ" : "Paid"}</span><strong>${escapeHtml(formatMoney(targetReceipt.paidAmount ?? 0))}</strong></div>
+                   <div class="line" style="color:#b91c1c;"><span>${language === "ur" ? "بقایا (ادھار)" : "Remaining (loan)"}</span><strong>${escapeHtml(formatMoney(targetReceipt.balanceAmount ?? 0))}</strong></div>
+                   ${targetReceipt.dueDateIso ? `<div class="line"><span>${language === "ur" ? "ادائیگی کی تاریخ" : "Pay by"}</span><strong>${escapeHtml(formatShortDate(targetReceipt.dueDateIso))}</strong></div>` : ""}`
+                : ""
+            }
           </div>
           <div class="footer">Thank you for your business!</div>
         </body>
@@ -1208,6 +1594,53 @@ export function CashierClient({
 
   return (
     <div className="space-y-4">
+      {/* ── Title + sale tools (top-right) ─────────────────────────── */}
+      {mode === "pos" && (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {title ? <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">{title}</h1> : <span />}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={holdCurrentBill} disabled={cart.length === 0 || isPending || !!editingSale} className="h-8 gap-1.5 rounded-lg text-xs" title={`${language === "ur" ? "یہ بل انتظار میں رکھیں" : "Keep this bill aside while the customer decides"} (${formatCombo(shortcuts["cashier.holdBill"])})`}>
+            <Pause className="h-3.5 w-3.5" />
+            {language === "ur" ? "بل ہولڈ کریں" : "Hold bill"}
+          </Button>
+          <div className="relative">
+            <Button type="button" variant="outline" size="sm" onClick={() => setShowHeldBills((v) => !v)} aria-expanded={showHeldBills} className="h-8 gap-1.5 rounded-lg text-xs">
+              <Clock className="h-3.5 w-3.5" />
+              {language === "ur" ? "ہولڈ بل" : "Held bills"}
+              {heldBills.length > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{heldBills.length}</span>}
+            </Button>
+            {showHeldBills && (
+              <div className="absolute right-0 top-full z-50 mt-1 w-[min(92vw,360px)] rounded-xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+                {heldBills.length === 0 ? (
+                  <p className="px-2 py-4 text-center text-sm text-zinc-500">{language === "ur" ? "کوئی ہولڈ بل نہیں۔" : "No bills on hold."}</p>
+                ) : (
+                  <ul className="max-h-80 space-y-1.5 overflow-y-auto">
+                    {heldBills.map((bill) => {
+                      const billTotal = toMoney(bill.cart.reduce((sum, l) => sum + toMoney(l.quantity * l.unitPrice * (1 - l.discountPct / 100)), 0));
+                      return (
+                        <li key={bill.id} className="flex items-center gap-2 rounded-lg border border-zinc-200/70 px-2.5 py-2 dark:border-zinc-700/60">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{bill.customer ? bill.customer.name : (language === "ur" ? "واک اِن کسٹمر" : "Walk-in customer")}</p>
+                            <p className="truncate text-xs text-zinc-500">{bill.cart.length} {language === "ur" ? "آئٹم" : bill.cart.length === 1 ? "item" : "items"} · {formatMoney(billTotal)} · {language === "ur" ? "ہولڈ" : "held"} {new Date(bill.savedAtIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>
+                          </div>
+                          <Button type="button" size="sm" onClick={() => recallHeldBill(bill.id)} className="h-7 gap-1 rounded-lg bg-emerald-600 px-2 text-xs text-white hover:bg-emerald-700">
+                            <Play className="h-3 w-3" />{language === "ur" ? "کھولیں" : "Open"}
+                          </Button>
+                          <button type="button" onClick={() => deleteHeldBill(bill.id)} aria-label="Delete held bill" className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40">
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+      )}
+
       {/* ── Feedback banner ─────────────────────────────────────────── */}
       {feedback && (
         <div className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium ${
@@ -1216,6 +1649,23 @@ export function CashierClient({
             : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
         }`}>
           {feedback.message}
+        </div>
+      )}
+
+      {/* ── Editing a saved bill ─────────────────────────────────────── */}
+      {mode === "pos" && editingSale && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+          <span>
+            <strong>{language === "ur" ? "بل میں ترمیم" : "Editing bill"} {editingSale.orderNumber}</strong>
+            {editingSale.invoiceNumber ? ` · ${editingSale.invoiceNumber}` : ""}
+            {" — "}
+            {language === "ur"
+              ? "آئٹم شامل کریں، ہٹائیں یا بدلیں، پھر محفوظ کریں۔ اسٹاک خود درست ہو جائے گا۔"
+              : "add, remove or change items, then save. Stock is adjusted for you."}
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={leaveEditMode} disabled={isPending} className="h-7 rounded-lg text-xs">
+            {language === "ur" ? "ترمیم منسوخ" : "Cancel edit"}
+          </Button>
         </div>
       )}
 
@@ -1268,22 +1718,28 @@ export function CashierClient({
                   <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                     {selectedReceipt.customerName}
                   </span>
+                  {selectedReceipt.customerId && (
+                    <Link href={`/loans?customer=${selectedReceipt.customerId}`} className="ml-2 text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400">
+                      {language === "ur" ? "کھاتہ دیکھیں" : "Open loan record"}
+                    </Link>
+                  )}
                 </p>
               )}
             </div>
 
             <div className="rounded-xl border border-zinc-100 dark:border-zinc-800 overflow-hidden">
               <div className="overflow-x-auto">
-                <div className={selectedReceipt.discountTotal > 0 ? "min-w-[620px]" : "min-w-[540px]"}>
-                  <div className={`grid px-3 py-2 bg-zinc-50/80 dark:bg-zinc-800/40 border-b border-zinc-100 dark:border-zinc-800 ${selectedReceipt.discountTotal > 0 ? "grid-cols-[80px_1fr_100px_100px_60px_100px]" : "grid-cols-[80px_1fr_100px_100px_100px]"}`}>
-                    {["SKU", language === "ur" ? "آئٹم" : "Item", labels.qty, labels.unitPrice, ...(selectedReceipt.discountTotal > 0 ? [labels.discount] : []), labels.subtotal].map((h, i) => (
+                <div className={selectedReceipt.discountTotal > 0 ? "min-w-[720px]" : "min-w-[640px]"}>
+                  <div style={{ gridTemplateColumns: receiptGridColumns }} className="grid px-3 py-2 bg-zinc-50/80 dark:bg-zinc-800/40 border-b border-zinc-100 dark:border-zinc-800">
+                    {["SKU", language === "ur" ? "آئٹم" : "Item", labels.qty, labels.unitPrice, ...(selectedReceipt.discountTotal > 0 ? [labels.discount] : []), labels.subtotal, ...(isAdmin ? [language === "ur" ? "منافع" : "Profit"] : [])].map((h, i) => (
                       <span key={i} className={`text-[11px] font-semibold uppercase tracking-wide text-zinc-400 ${i >= 2 ? "text-right" : ""}`}>{h}</span>
                     ))}
                   </div>
                   {selectedReceipt.items.map((line) => (
                     <div
                       key={`${selectedReceipt.orderId}-${line.productId}-${line.saleUnit}`}
-                      className={`grid items-center px-3 py-2.5 border-b border-zinc-100/60 dark:border-zinc-800/40 last:border-0 hover:bg-zinc-50/50 dark:hover:bg-zinc-800/20 transition-colors ${selectedReceipt.discountTotal > 0 ? "grid-cols-[80px_1fr_100px_100px_60px_100px]" : "grid-cols-[80px_1fr_100px_100px_100px]"}`}
+                      style={{ gridTemplateColumns: receiptGridColumns }}
+                      className="grid items-center px-3 py-2.5 border-b border-zinc-100/60 dark:border-zinc-800/40 last:border-0 hover:bg-zinc-50/50 dark:hover:bg-zinc-800/20 transition-colors"
                     >
                       <span className="font-mono text-[11px] text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded w-fit">{line.sku}</span>
                       <span className="text-sm text-zinc-700 dark:text-zinc-300 truncate pr-2">{withUrduMeaning(line.name, language)}</span>
@@ -1295,6 +1751,11 @@ export function CashierClient({
                         </span>
                       )}
                       <span className="text-sm text-right font-semibold text-zinc-900 dark:text-zinc-100">{formatMoney(line.lineTotal)}</span>
+                      {isAdmin && (
+                        <span className={`text-sm text-right font-medium ${(line.profit ?? 0) >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                          {line.profit === undefined ? "—" : formatMoney(line.profit)}
+                        </span>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1321,6 +1782,27 @@ export function CashierClient({
                   {(selectedReceipt.returnedAmount ?? 0) > 0 && <span className="block text-sm font-normal text-amber-600">Returned: {formatMoney(selectedReceipt.returnedAmount ?? 0)} · Net: {formatMoney(selectedReceipt.netAmount ?? selectedReceipt.totalAmount)}</span>}
                 </span>
               </div>
+              {selectedReceipt.paidAmount !== undefined && (
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-600 dark:text-zinc-300">{language === "ur" ? "ادا شدہ" : "Paid"}</span>
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100">{formatMoney(selectedReceipt.paidAmount)}</span>
+                </div>
+              )}
+              {(selectedReceipt.balanceAmount ?? 0) > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-rose-700 dark:text-rose-400">
+                    {language === "ur" ? "بقایا (ادھار)" : "Remaining (loan)"}
+                    {selectedReceipt.dueDateIso && <span className="ml-1 text-xs text-zinc-500">· {language === "ur" ? "آخری تاریخ" : "due"} {formatShortDate(selectedReceipt.dueDateIso)}</span>}
+                  </span>
+                  <span className="font-semibold text-rose-700 dark:text-rose-400">{formatMoney(selectedReceipt.balanceAmount ?? 0)}</span>
+                </div>
+              )}
+              {isAdmin && selectedReceipt.profit !== undefined && (
+                <div className="flex items-center justify-between border-t border-dashed border-zinc-200 pt-2 dark:border-zinc-700">
+                  <span className="flex items-center gap-1.5 text-zinc-600 dark:text-zinc-300"><TrendingUp className="h-3.5 w-3.5 text-emerald-600" />{language === "ur" ? "منافع" : "Profit"}</span>
+                  <span className={`font-semibold ${selectedReceipt.profit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>{formatMoney(selectedReceipt.profit)}</span>
+                </div>
+              )}
               {selectedTenderedAmount !== null && (
                 <div className="flex items-center justify-between">
                   <span className="text-zinc-600 dark:text-zinc-300">{labels.cashReceived}</span>
@@ -1377,10 +1859,10 @@ export function CashierClient({
         ) : (
           <div>
             <div className="overflow-x-auto">
-              <div className="min-w-[600px]">
-                <div className="grid grid-cols-[1fr_2fr_80px_110px_100px] px-5 py-2 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/20">
-                  {[labels.historyOrder, labels.historyDate, labels.historyItems, language === "ur" ? "خالص رقم" : "Net Total", ""].map((h, i) => (
-                    <span key={i} className={`text-[11px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500 ${i >= 2 && i <= 3 ? "text-right" : i === 4 ? "text-right" : ""}`}>{h}</span>
+              <div className="min-w-[720px]">
+                <div style={{ gridTemplateColumns: historyGridColumns }} className="grid gap-3 px-5 py-2 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/20">
+                  {[language === "ur" ? "کسٹمر / بل" : "Customer / Bill", labels.historyDate, labels.historyItems, language === "ur" ? "خالص رقم" : "Net Total", ...(isAdmin ? [language === "ur" ? "منافع" : "Profit"] : []), ""].map((h, i) => (
+                    <span key={i} className={`text-[11px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500 ${i >= 2 ? "text-right" : ""}`}>{h}</span>
                   ))}
                 </div>
                 {visibleHistoryRows.map((entry) => {
@@ -1388,12 +1870,37 @@ export function CashierClient({
                   return (
                     <div
                       key={entry.orderId}
-                      className={`group grid grid-cols-[1fr_2fr_80px_110px_100px] items-center px-5 py-3 border-b border-zinc-100/60 dark:border-zinc-800/40 last:border-0 transition-colors ${isSelected ? "bg-emerald-50/60 dark:bg-emerald-950/20" : "hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40"}`}
+                      style={{ gridTemplateColumns: historyGridColumns }}
+                      className={`group grid gap-3 items-center px-5 py-3 border-b border-zinc-100/60 dark:border-zinc-800/40 last:border-0 transition-colors ${isSelected ? "bg-emerald-50/60 dark:bg-emerald-950/20" : "hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40"}`}
                     >
-                      <span className={`font-semibold text-sm ${isSelected ? "text-emerald-700 dark:text-emerald-400" : "text-zinc-900 dark:text-zinc-100"}`}>{entry.orderNumber}</span>
+                      <div className="min-w-0">
+                        {entry.customerName && entry.customerId ? (
+                          <Link
+                            href={`/loans?customer=${entry.customerId}`}
+                            title={language === "ur" ? "کھاتہ دیکھیں" : "Open loan record"}
+                            className={`block truncate font-semibold text-sm hover:underline ${isSelected ? "text-emerald-700 dark:text-emerald-400" : "text-zinc-900 dark:text-zinc-100"}`}
+                          >
+                            {entry.customerName}
+                          </Link>
+                        ) : (
+                          <span className={`block truncate text-sm ${entry.customerName ? "font-semibold text-zinc-900 dark:text-zinc-100" : "italic text-zinc-500 dark:text-zinc-400"}`}>
+                            {entry.customerName ?? labels.walkIn}
+                          </span>
+                        )}
+                        <span className={`block truncate text-[11px] ${isSelected ? "text-emerald-700/80 dark:text-emerald-400/80" : "text-zinc-400 dark:text-zinc-500"}`}>{entry.orderNumber}</span>
+                      </div>
                       <span className="text-xs text-zinc-500 dark:text-zinc-400">{formatDateTimeStable(entry.createdAtIso)}</span>
                       <span className="text-sm text-right text-zinc-600 dark:text-zinc-400">{formatNumber(entry.itemCount)}</span>
-                      <span className="text-sm text-right font-semibold text-zinc-900 dark:text-zinc-100">{formatMoney(entry.netAmount ?? entry.totalAmount)}{(entry.returnedAmount ?? 0) > 0 && <span className="block text-xs font-normal text-amber-600">Returned: {formatMoney(entry.returnedAmount ?? 0)}</span>}</span>
+                      <span className="text-sm text-right font-semibold text-zinc-900 dark:text-zinc-100">
+                        {formatMoney(entry.netAmount ?? entry.totalAmount)}
+                        {(entry.returnedAmount ?? 0) > 0 && <span className="block text-xs font-normal text-amber-600">Returned: {formatMoney(entry.returnedAmount ?? 0)}</span>}
+                        {(entry.balanceAmount ?? 0) > 0 && <span className="block text-xs font-medium text-rose-600 dark:text-rose-400">{language === "ur" ? "بقایا" : "Due"}: {formatMoney(entry.balanceAmount ?? 0)}</span>}
+                      </span>
+                      {isAdmin && (
+                        <span className={`text-sm text-right font-medium ${(entry.profit ?? 0) >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                          {entry.profit === undefined ? "—" : formatMoney(entry.profit)}
+                        </span>
+                      )}
                       <div className="flex justify-end">
                         <button
                           type="button"
@@ -1445,7 +1952,7 @@ export function CashierClient({
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">{selectedCustomer.phone}</p>
                   )}
                 </div>
-                <div className="ml-auto text-right text-sm" aria-live="polite"><span className="text-zinc-500">{language === "ur" ? "بقایا" : "Balance"}</span><p className="font-semibold">{formatMoney(selectedCustomer.balance)}</p></div>
+                <Link href={`/loans?customer=${selectedCustomer.id}`} title={language === "ur" ? "کھاتہ دیکھیں" : "Open loan record"} className="ml-auto text-right text-sm hover:underline" aria-live="polite"><span className="text-zinc-500">{language === "ur" ? "بقایا" : "Balance"}</span><p className={`font-semibold ${selectedCustomer.balance > 0 ? "text-rose-600 dark:text-rose-400" : ""}`}>{formatMoney(selectedCustomer.balance)}</p></Link>
                 <button
                   type="button"
                   onClick={() => { setSelectedCustomer(null); setCustomerSearch(""); }}
@@ -1582,7 +2089,19 @@ export function CashierClient({
             {showProductDropdown && (
             <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-[420px] overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white p-2.5 shadow-lg dark:bg-zinc-900">
               {filteredProducts.length === 0 ? (
-                <p className="text-sm text-zinc-400 dark:text-zinc-500 text-center py-6">{language === "ur" ? "اس تلاش سے کوئی پروڈکٹ نہیں ملی۔" : "No products matched this search."}</p>
+                <div className="flex flex-col items-center gap-2 py-5">
+                  <p className="text-sm text-zinc-400 dark:text-zinc-500 text-center">{language === "ur" ? "اس تلاش سے کوئی پروڈکٹ نہیں ملی۔" : "No products matched this search."}</p>
+                  {canEditInventory && search.trim() && (
+                    <button
+                      type="button"
+                      onClick={openAddProduct}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+                    >
+                      <Plus className="h-4 w-4" />
+                      {language === "ur" ? `نیا آئٹم شامل کریں "${search.trim()}"` : `Add new item "${search.trim()}"`}
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div id="product-results" role="listbox" aria-label="Products" className="space-y-1.5 max-h-[395px] overflow-y-auto pr-1.5 custom-scrollbar [scrollbar-gutter:stable]">
                   {filteredProducts.map((product, index) => {
@@ -1619,22 +2138,62 @@ export function CashierClient({
         {/* ── Full-width Sale Cart ──────────────────────────────────── */}
         <div ref={cartSectionRef} className="scroll-mt-20 rounded-2xl border border-zinc-200/60 dark:border-zinc-700/60 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm shadow-sm overflow-hidden">
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-800/40">
-            <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{labels.cartTitle}</span>
-            {cart.length > 0 && <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/40 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">{cart.length}</span>}
+            <span className="flex items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{labels.cartTitle}</span>
+              {cart.length > 0 && <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/40 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">{cart.length}</span>}
+            </span>
+            {activeLine && (
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
+                <span className="max-w-[160px] truncate text-zinc-500 dark:text-zinc-400" title={activeLine.name}>{withUrduMeaning(activeLine.name, language)}</span>
+                <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت" : "Cost of this item"}>
+                  <Coins className="h-3.5 w-3.5 text-amber-600" aria-label={language === "ur" ? "لاگت" : "Cost"} />
+                  {canEditInventory ? (
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      tabIndex={-1}
+                      value={costDrafts[activeLine.productId] ?? String(activeLine.costPrice)}
+                      onFocus={(event) => event.currentTarget.select()}
+                      onChange={(event) => setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: event.target.value }))}
+                      onBlur={() => commitCostDraft(activeLine.productId)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+                        if (event.key === "Escape") { setCostDrafts((prev) => { const next = { ...prev }; delete next[activeLine.productId]; return next; }); }
+                      }}
+                      disabled={savingCostId === activeLine.productId}
+                      className="h-6 w-20 px-1.5 text-center text-xs"
+                      aria-label={`Cost price per unit of ${activeLine.name}`}
+                      title={language === "ur" ? "فی یونٹ لاگت — تبدیل کریں تو انوینٹری میں بھی محفوظ ہو گی" : "Cost per unit — change it here and it is saved to Inventory too"}
+                    />
+                  ) : (
+                    <span className="text-zinc-600 dark:text-zinc-300">{formatMoney(activeLine.costPrice)}</span>
+                  )}
+                  {activeLine.quantity !== 1 && <span className="text-zinc-500 dark:text-zinc-400">= {formatMoney(activeLineCost)}</span>}
+                </span>
+                <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کا منافع" : "Profit on this item"}>
+                  <TrendingUp className="h-3.5 w-3.5 text-emerald-600" aria-label={language === "ur" ? "منافع" : "Profit"} />
+                  <span className={cn("font-semibold", activeLineProfit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>{activeLineProfit >= 0 ? "+" : ""}{formatMoney(activeLineProfit)}</span>
+                </span>
+                <span className="flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 dark:border-emerald-900/60 dark:bg-emerald-950/30" title={labels.estimatedProfit}>
+                  <Sigma className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-label={labels.estimatedProfit} />
+                  <span className={cn("font-bold", estimatedProfit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>{estimatedProfit >= 0 ? "+" : ""}{formatMoney(estimatedProfit)}</span>
+                </span>
+              </div>
+            )}
           </div>
           <div className="p-2.5 space-y-2.5">
             {cart.length === 0 ? (
               <p className="rounded-xl border border-zinc-100 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/30 p-4 text-sm text-zinc-500 dark:text-zinc-400 text-center">{labels.cartEmpty}</p>
             ) : (
               <div className="max-h-[calc(100vh-280px)] lg:max-h-[calc(100dvh-280px)] min-h-[120px] overflow-x-auto overflow-y-auto pr-1.5 custom-scrollbar">
-                <div className="min-w-[990px] space-y-1.5">
-                  <div className="grid grid-cols-[minmax(180px,1fr)_110px_110px_170px_105px_105px_110px_36px] items-center gap-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                <div className="min-w-[880px] space-y-1.5">
+                  <div className="grid grid-cols-[minmax(180px,1fr)_110px_110px_170px_105px_110px_36px] items-center gap-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
                     <span>Product</span>
                     <span className="text-center">Previous</span>
                     <span className="text-center">Price</span>
                     <span className="text-center">Qty</span>
                     <span className="text-center">Disc</span>
-                    <span className="text-center">Cost price</span>
                     <span className="text-right">Total</span>
                     <span />
                   </div>
@@ -1644,20 +2203,38 @@ export function CashierClient({
                   const lineNet = toMoney(lineGross - lineDiscountAmt);
 
                   return (
-                    <div key={line.productId} className="grid grid-cols-[minmax(180px,1fr)_110px_110px_170px_105px_105px_110px_36px] items-center gap-2 rounded-xl border border-zinc-200/70 dark:border-zinc-700/60 bg-zinc-50/60 dark:bg-zinc-800/30 p-2.5">
+                    <div
+                      key={line.productId}
+                      onFocusCapture={() => setActiveLineId(line.productId)}
+                      onPointerDown={() => setActiveLineId(line.productId)}
+                      className={cn(
+                        "grid grid-cols-[minmax(180px,1fr)_110px_110px_170px_105px_110px_36px] items-center gap-2 rounded-xl border bg-zinc-50/60 dark:bg-zinc-800/30 p-2.5",
+                        activeLine?.productId === line.productId ? "border-emerald-300 dark:border-emerald-800" : "border-zinc-200/70 dark:border-zinc-700/60"
+                      )}
+                    >
                       <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
                             {withUrduMeaning(line.name, language)}
                           </p>
                       </div>
 
-                      <Input
-                        readOnly
-                        value={selectedCustomer && line.productId in previousPrices ? formatMoney(previousPrices[line.productId]) : "—"}
-                        className="h-8 w-full bg-zinc-100 px-2 text-center text-xs text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
-                        aria-label={labels.previousPrice}
-                        title={labels.previousPrice}
-                      />
+                      {selectedCustomer && line.productId in previousPrices ? (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={() => applyPreviousPrice(line.productId)}
+                          className="flex h-9 w-full flex-col items-center justify-center rounded-md border border-zinc-200 bg-zinc-100 px-1 leading-tight hover:border-emerald-300 dark:border-zinc-700 dark:bg-zinc-800"
+                          aria-label={`${labels.previousPrice}: ${formatMoney(previousPrices[line.productId])}${previousPriceDates[line.productId] ? `, ${formatShortDate(previousPriceDates[line.productId])}` : ""}`}
+                          title={language === "ur" ? "یہ قیمت لگائیں" : "Use this price"}
+                        >
+                          <span className="text-xs text-zinc-600 dark:text-zinc-300">{formatMoney(previousPrices[line.productId])}</span>
+                          {previousPriceDates[line.productId] && (
+                            <span className="text-[10px] text-zinc-400 dark:text-zinc-500">{formatShortDate(previousPriceDates[line.productId])}</span>
+                          )}
+                        </button>
+                      ) : (
+                        <div className="flex h-9 w-full items-center justify-center rounded-md border border-zinc-200 bg-zinc-100 text-xs text-zinc-400 dark:border-zinc-700 dark:bg-zinc-800" aria-label={labels.previousPrice} title={labels.previousPrice}>—</div>
+                      )}
 
                       <div className="flex min-w-0 flex-col gap-1">
                         <Input
@@ -1730,8 +2307,6 @@ export function CashierClient({
                         title={labels.discount}
                       />
 
-                      <span className="text-center text-sm text-zinc-500 dark:text-zinc-400">{formatMoney(line.costPrice)}</span>
-
                       <div className="text-right leading-tight">
                         {line.discountPct > 0 && (
                           <p className="text-[10px] text-zinc-400 line-through">{formatMoney(lineGross)}</p>
@@ -1775,25 +2350,39 @@ export function CashierClient({
                 </span>
               </div>
 
-              {isAdmin && cart.length > 0 && (
-                <div className="flex items-center justify-between text-sm pt-2.5 mt-2.5 border-t border-dashed border-zinc-200 dark:border-zinc-700">
-                  <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                    <TrendingUp className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    {labels.estimatedProfit}
-                  </span>
-                  <span
-                    className={cn(
-                      "text-xs font-semibold px-2 py-0.5 rounded-md",
-                      estimatedProfit >= 0
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/50"
-                        : "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/50"
-                    )}
-                  >
-                    {estimatedProfit >= 0 ? "+" : ""}{formatMoney(estimatedProfit)}
-                  </span>
+              {cart.length > 0 && (
+                <div className="grid gap-2 border-t border-dashed border-zinc-200 pt-2 dark:border-zinc-700 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-end">
+                  <label className="space-y-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    <span className="flex items-center gap-1.5"><Wallet className="h-3.5 w-3.5" />{language === "ur" ? "ابھی ادا کیے" : "Paid now"}</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={paidNowInput}
+                      onChange={(event) => setPaidNowInput(event.target.value)}
+                      onFocus={(event) => event.currentTarget.select()}
+                      placeholder={language === "ur" ? `پوری رقم (${subtotal})` : `Full amount (${subtotal})`}
+                      className={cn("h-8 text-sm", paidNowInvalid && "border-red-400 focus-visible:ring-red-400")}
+                      aria-invalid={paidNowInvalid}
+                    />
+                  </label>
+                  <div className="space-y-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    <span>{language === "ur" ? "بقایا (ادھار)" : "Remaining (loan)"}</span>
+                    <p className={cn("flex h-8 items-center text-sm font-semibold", loanAmount > 0 ? "text-rose-600 dark:text-rose-400" : "text-zinc-400")}>{formatMoney(loanAmount)}</p>
+                  </div>
+                  {loanAmount > 0 && selectedCustomer ? (
+                    <label className="space-y-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                      <span>{language === "ur" ? "ادائیگی کی آخری تاریخ" : "Loan due date"}</span>
+                      <Input type="date" value={effectiveDueDate} min={toDateInputValue(new Date())} onChange={(event) => setDueDateInput(event.target.value)} className="h-8 text-sm" />
+                    </label>
+                  ) : loanAmount > 0 ? (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-300">
+                      {language === "ur" ? "ادھار کے لیے کسٹمر منتخب کریں۔" : "Select a customer to give the remaining amount on loan."}
+                    </p>
+                  ) : <span />}
                 </div>
               )}
-
             </div>
 
             {!canCheckout && (
@@ -1817,12 +2406,31 @@ export function CashierClient({
               disabled={cart.length === 0 || !canCheckout || isPending}
               onClick={handleCheckout}
             >
-              {isPending ? labels.processing : `${labels.completeSale} (Ctrl+Enter)`}
+              {isPending
+                ? labels.processing
+                : `${editingSale ? (language === "ur" ? "تبدیلیاں محفوظ کریں اور پرنٹ کریں" : "Save Changes & Print") : labels.completeSale} (${formatCombo(shortcuts["cashier.checkout"])})`}
             </Button>
 
           </div>
         </div>
       </fieldset>
+      {canEditInventory && (
+        <ProductFormDialog
+          open={addProductOpen}
+          onOpenChange={(open) => {
+            setAddProductOpen(open);
+            if (open) return;
+            if (justAddedProductRef.current) {
+              justAddedProductRef.current = null;
+              return;
+            }
+            requestAnimationFrame(() => focusField(searchRef.current));
+          }}
+          suppliers={supplierOptions}
+          initialName={addProductName}
+          onSuccess={handleProductCreated}
+        />
+      )}
       </>
       )}
     </div>

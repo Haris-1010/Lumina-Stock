@@ -2,11 +2,13 @@
 
 import { getReturnLedger } from "@/lib/return-data";
 import { customerCode } from "@/lib/customer-code";
-import { money } from "@/lib/returns-ledger";
+import { money, parseReturnNote } from "@/lib/returns-ledger";
+import type { Prisma } from "@prisma/client";
 import { revalidatePath, updateTag } from "next/cache";
 import { db } from "@/lib/db";
 import { requireActionPermission, requirePagePermission } from "@/lib/permissions";
 import { checkAndCreateLowStockNotifications } from "@/lib/actions/notifications";
+import { buildInvoiceNumber, invoiceStatusFor } from "@/lib/invoice-number";
 
 export type CashierSaleUnit = "UNIT" | "DOZEN" | "KG";
 
@@ -28,6 +30,8 @@ export interface CashierCustomer {
   name: string;
   phone: string | null;
   email: string | null;
+  /** Default number of days before a credit (loan) bill is due */
+  paymentTerms: number;
 }
 
 export interface CashierCheckoutLineInput {
@@ -42,6 +46,10 @@ export interface CashierCheckoutLineInput {
 export interface CashierCheckoutInput {
   items: CashierCheckoutLineInput[];
   customerId?: string | null;
+  /** Amount received now. Omitted = paid in full. Anything less becomes the customer's loan. */
+  paidAmount?: number | null;
+  /** When the unpaid remainder is due (YYYY-MM-DD). Defaults to the customer's payment terms. */
+  dueDateIso?: string | null;
 }
 
 export interface CashierReceiptLine {
@@ -56,6 +64,10 @@ export interface CashierReceiptLine {
   discountAmount: number;
   lineTotal: number;
   remainingStock: number;
+  /** Cost per stock unit at the time of sale */
+  costPrice?: number;
+  /** lineTotal minus cost of the stock units sold */
+  profit?: number;
 }
 
 export interface CashierSaleReceipt {
@@ -73,9 +85,17 @@ export interface CashierSaleReceipt {
   itemCount: number;
   cashierName: string;
   customerName: string | null;
+  customerId?: string | null;
   organizationName: string;
   currencyCode: string;
   items: CashierReceiptLine[];
+  /** Gross profit of the bill (sale value minus cost) */
+  profit?: number;
+  /** Linked sales invoice, when one exists */
+  invoiceId?: string | null;
+  paidAmount?: number;
+  balanceAmount?: number;
+  dueDateIso?: string | null;
 }
 
 export interface CashierCheckoutResult {
@@ -91,6 +111,8 @@ export interface GetPreviousPricesInput {
 export interface GetPreviousPricesResult {
   error?: string;
   prices?: Record<string, number>;
+  /** ISO date of the sale each previous price came from */
+  dates?: Record<string, string>;
 }
 
 function toMoney(value: number) {
@@ -228,6 +250,18 @@ function normalizeCheckoutItems(items: CashierCheckoutLineInput[]) {
   return { lines: normalized } as const;
 }
 
+/** Due date for a credit bill: the requested YYYY-MM-DD, else today + payment terms. */
+function resolveDueDate(requested: string | null | undefined, paymentTermsDays: number): Date {
+  if (requested && /^\d{4}-\d{2}-\d{2}$/.test(requested)) {
+    const parsed = new Date(`${requested}T23:59:59`);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  const due = new Date();
+  due.setDate(due.getDate() + Math.max(0, Math.round(paymentTermsDays || 0)));
+  due.setHours(23, 59, 59, 0);
+  return due;
+}
+
 function asObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return value as Record<string, unknown>;
@@ -239,7 +273,7 @@ function mapSalesOrderToReceipt(input: {
     orderNumber: string;
     date: Date;
     totalAmount: number;
-    customer?: { name: string } | null;
+    customer?: { id: string; name: string } | null;
     items: Array<{
       productId: string;
       quantity: number;
@@ -248,8 +282,10 @@ function mapSalesOrderToReceipt(input: {
       product: {
         sku: string;
         name: string;
+        costPrice?: number;
       };
     }>;
+    invoices?: Array<{ id: string; paidAmount: number; balanceAmount: number; dueDate: Date | null }>;
   };
   organizationName: string;
   currencyCode: string;
@@ -273,6 +309,10 @@ function mapSalesOrderToReceipt(input: {
     const lineGross = toMoney(enteredQuantity * item.price);
     const discountAmount = toMoney(lineGross * discountPct / 100);
     const lineTotal = toMoney(lineGross - discountAmount);
+    // Cost is captured at checkout; older sales fall back to the product's current cost.
+    const costPrice = toMoney(
+      typeof metadata.costPrice === "number" ? metadata.costPrice : item.product.costPrice ?? 0
+    );
 
     return {
       productId: item.productId,
@@ -286,6 +326,8 @@ function mapSalesOrderToReceipt(input: {
       discountAmount,
       lineTotal,
       remainingStock: 0,
+      costPrice,
+      profit: toMoney(lineTotal - costPrice * item.quantity),
     };
   });
 
@@ -297,6 +339,7 @@ function mapSalesOrderToReceipt(input: {
 
   const subtotal = toMoney(items.reduce((sum, l) => sum + toMoney(l.quantity * l.unitPrice), 0));
   const discountTotal = toMoney(items.reduce((sum, l) => sum + l.discountAmount, 0));
+  const invoice = input.order.invoices?.[0];
 
   return {
     orderId: input.order.id,
@@ -308,9 +351,15 @@ function mapSalesOrderToReceipt(input: {
     itemCount: Number(items.reduce((count, item) => count + item.quantity, 0).toFixed(3)),
     cashierName,
     customerName: input.order.customer?.name ?? null,
+    customerId: input.order.customer?.id ?? null,
     organizationName: input.organizationName,
     currencyCode: input.currencyCode,
     items,
+    profit: toMoney(items.reduce((sum, l) => sum + (l.profit ?? 0), 0)),
+    invoiceId: invoice?.id ?? null,
+    paidAmount: invoice ? toMoney(invoice.paidAmount) : undefined,
+    balanceAmount: invoice ? toMoney(invoice.balanceAmount) : undefined,
+    dueDateIso: invoice?.dueDate ? invoice.dueDate.toISOString() : null,
   };
 }
 
@@ -339,7 +388,7 @@ export async function getCashierPageDataForCurrentOrganization(mode: "pos" | "hi
       date: true,
       totalAmount: true,
       customer: {
-        select: { name: true },
+        select: { id: true, name: true },
       },
       items: {
         select: {
@@ -351,16 +400,23 @@ export async function getCashierPageDataForCurrentOrganization(mode: "pos" | "hi
             select: {
               sku: true,
               name: true,
+              costPrice: true,
             },
           },
         },
+      },
+      invoices: {
+        where: { type: "SALES", deletedAt: null, status: { not: "CANCELLED" } },
+        select: { id: true, paidAmount: true, balanceAmount: true, dueDate: true },
+        orderBy: { createdAt: "asc" },
+        take: 1,
       },
     },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
   });
   const customerRecords = mode === "history" ? [] : await db.customer.findMany({
     where: { organizationId: profile.user.organizationId, deletedAt: null },
-    select: { id: true, name: true, phone: true, email: true, address: true, metadata: true },
+    select: { id: true, name: true, phone: true, email: true, address: true, metadata: true, paymentTerms: true },
     orderBy: { name: "asc" },
   });
 
@@ -373,7 +429,7 @@ export async function getCashierPageDataForCurrentOrganization(mode: "pos" | "hi
     const id = invoice.salesOrder?.customerId;
     if (id) balances.set(id, money((balances.get(id) ?? 0) + invoice.balanceAmount));
   }
-  const customers: CashierCustomer[] = customerRecords.map(c => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, address: c.address, code: customerCode(c), balance: balances.get(c.id) ?? 0 }));
+  const customers: CashierCustomer[] = customerRecords.map(c => ({ id: c.id, name: c.name, phone: c.phone, email: c.email, address: c.address, code: customerCode(c), balance: balances.get(c.id) ?? 0, paymentTerms: c.paymentTerms }));
 
   const ledger = mode === "pos" ? [] : await getReturnLedger(profile.user.organizationId);
   const returnedAmounts = new Map<string, number>();
@@ -401,6 +457,7 @@ export async function getCashierPageDataForCurrentOrganization(mode: "pos" | "hi
     saleHistory: saleHistory.map(receipt => ({ ...receipt, returnedAmount: returnedAmounts.get(receipt.orderId) ?? 0, netAmount: money(receipt.totalAmount - (returnedAmounts.get(receipt.orderId) ?? 0)) })),
     customers,
     canCheckout: profile.permissions.actions.cashierCheckout,
+    canEditInventory: profile.permissions.actions.inventoryEdit,
     isAdmin,
     cashierName: profile.user.name,
     organizationName: org.name,
@@ -430,7 +487,7 @@ export async function completeCashierSaleForCurrentOrganization(
   const lines = parsed.lines;
 
   // Validate customer belongs to this org (if provided)
-  let resolvedCustomer: { id: string; name: string } | null = null;
+  let resolvedCustomer: { id: string; name: string; paymentTerms: number } | null = null;
   if (input.customerId) {
     const found = await db.customer.findFirst({
       where: {
@@ -438,7 +495,7 @@ export async function completeCashierSaleForCurrentOrganization(
         organizationId: profile.user.organizationId,
         deletedAt: null,
       },
-      select: { id: true, name: true },
+      select: { id: true, name: true, paymentTerms: true },
     });
     if (!found) {
       return { error: "Selected customer not found." };
@@ -466,8 +523,9 @@ export async function completeCashierSaleForCurrentOrganization(
           sku: true,
           name: true,
           currentStock: true,
+          costPrice: true,
         },
-      }) as Array<{ id: string; sku: string; name: string; currentStock: number }>;
+      }) as Array<{ id: string; sku: string; name: string; currentStock: number; costPrice: number }>;
 
       if (products.length !== productIds.length) {
         throw new Error("Some selected products no longer exist in your inventory.");
@@ -550,10 +608,24 @@ export async function completeCashierSaleForCurrentOrganization(
           discountAmount: lineDiscountAmt,
           lineTotal,
           remainingStock: nextRemaining,
+          costPrice: toMoney(productById.get(product.id)?.costPrice ?? 0),
+          profit: toMoney(lineTotal - (productById.get(product.id)?.costPrice ?? 0) * line.requiredStockUnits),
         });
       }
 
       const totalAmount = toMoney(grossSubtotal - discountTotal);
+
+      // -- Payment: anything not paid now becomes the customer's loan --
+      const requestedPaid = input.paidAmount;
+      const paidAmount =
+        requestedPaid === null || requestedPaid === undefined || !Number.isFinite(Number(requestedPaid))
+          ? totalAmount
+          : toMoney(Math.min(totalAmount, Math.max(0, Number(requestedPaid))));
+      const balanceAmount = toMoney(totalAmount - paidAmount);
+      if (balanceAmount > 0 && !resolvedCustomer) {
+        throw new Error("Select a customer to sell on credit (loan). Walk-in sales must be paid in full.");
+      }
+      const dueDate = balanceAmount > 0 ? resolveDueDate(input.dueDateIso, resolvedCustomer?.paymentTerms ?? 30) : null;
 
       const order = await tx.salesOrder.create({
         data: {
@@ -576,6 +648,7 @@ export async function completeCashierSaleForCurrentOrganization(
             enteredQuantity: line.quantity,
             stockUnitsDeducted: line.stockUnitsDeducted,
             discountPct: line.discountPct,
+            costPrice: line.costPrice ?? 0,
             ...(index === 0 ? { cashierName: profile.user.name } : {}),
           } as object,
         })),
@@ -594,6 +667,72 @@ export async function completeCashierSaleForCurrentOrganization(
         });
       }
 
+      // Every bill gets a sales invoice, so paid amounts and loans are tracked per bill.
+      const currency = profile.user.organization.currencyCode;
+      const invoice = await tx.invoice.create({
+        data: {
+          invoiceNumber: await buildInvoiceNumber("SI", profile.user.organizationId, "SALES", tx),
+          type: "SALES",
+          status: invoiceStatusFor(totalAmount, paidAmount),
+          issueDate: order.date,
+          dueDate: dueDate ?? order.date,
+          subtotal: grossSubtotal,
+          discountAmount: discountTotal,
+          totalAmount,
+          paidAmount,
+          balanceAmount,
+          currency,
+          notes: `Cashier bill ${orderNumber}`,
+          organizationId: profile.user.organizationId,
+          salesOrderId: order.id,
+          createdByUserId: profile.user.id,
+          items: {
+            create: receiptLines.map((line) => ({
+              description: line.name,
+              quantity: line.quantity,
+              unitPrice: line.unitPrice,
+              lineTotal: line.lineTotal,
+              productId: line.productId,
+            })),
+          },
+        },
+        select: { id: true, invoiceNumber: true },
+      });
+
+      if (paidAmount > 0) {
+        const payment = await tx.invoicePayment.create({
+          data: {
+            invoiceId: invoice.id,
+            organizationId: profile.user.organizationId,
+            amount: paidAmount,
+            currency,
+            method: "CASH",
+            gateway: "MANUAL",
+            status: "COMPLETED",
+            paidAt: order.date,
+            createdByUserId: profile.user.id,
+            metadata: { source: "CASHIER_CHECKOUT" },
+          },
+          select: { id: true },
+        });
+        await tx.accountTransaction.create({
+          data: {
+            organizationId: profile.user.organizationId,
+            invoiceId: invoice.id,
+            invoicePaymentId: payment.id,
+            source: "INVOICE_PAYMENT",
+            direction: "INCOMING",
+            gateway: "MANUAL",
+            method: "CASH",
+            status: "COMPLETED",
+            amount: paidAmount,
+            currency,
+            description: `Payment at counter for ${orderNumber} (${invoice.invoiceNumber})`,
+            occurredAt: order.date,
+          },
+        });
+      }
+
       return {
         orderId: order.id,
         orderNumber,
@@ -606,14 +745,23 @@ export async function completeCashierSaleForCurrentOrganization(
         ),
         cashierName: profile.user.name,
         customerName: resolvedCustomer?.name ?? null,
+        customerId: resolvedCustomer?.id ?? null,
         organizationName: profile.user.organization.name,
         currencyCode: profile.user.organization.currencyCode,
         items: receiptLines,
+        profit: toMoney(receiptLines.reduce((sum, line) => sum + (line.profit ?? 0), 0)),
+        invoiceId: invoice.id,
+        paidAmount,
+        balanceAmount,
+        dueDateIso: dueDate ? dueDate.toISOString() : null,
       } satisfies CashierSaleReceipt;
-    });
+    }, { maxWait: 10_000, timeout: 30_000 });
 
     for (const tag of ["inventory", "dashboard", "analytics"]) updateTag(tag);
     const pathsToRefresh = [
+      "/invoices",
+      "/loans",
+      "/customers",
       "/returns",
       "/sales",
       "/dashboard",
@@ -676,6 +824,7 @@ export async function getPreviousPricesForCustomer(
 
   // Sequential: PgBouncer connection_limit=1 — parallel queries risk pool timeout.
   const prices: Record<string, number> = {};
+  const dates: Record<string, string> = {};
 
   for (const productId of productIds) {
     const lastItem = await db.orderItem.findFirst({
@@ -688,13 +837,450 @@ export async function getPreviousPricesForCustomer(
         },
       },
       orderBy: { salesOrder: { date: "desc" } },
-      select: { price: true },
+      select: { price: true, salesOrder: { select: { date: true } } },
     });
 
     if (lastItem) {
       prices[productId] = toMoney(lastItem.price);
+      dates[productId] = lastItem.salesOrder.date.toISOString();
     }
   }
 
-  return { prices };
+  return { prices, dates };
+}
+
+/**
+ * Update a product's cost (purchase) price straight from the sales screen,
+ * so the shop doesn't have to leave a bill to fix it in Inventory.
+ */
+export async function updateProductCostPriceFromCashier(
+  productId: string,
+  costPrice: number
+): Promise<{ error?: string; costPrice?: number }> {
+  let profile: Awaited<ReturnType<typeof requireActionPermission>>;
+  try {
+    profile = await requireActionPermission("inventoryEdit");
+  } catch {
+    return { error: "You do not have permission to change cost prices." };
+  }
+
+  const value = toMoney(Number(costPrice));
+  if (!Number.isFinite(value) || value < 0) {
+    return { error: "Cost price must be zero or more." };
+  }
+
+  const updated = await db.product.updateMany({
+    where: { id: String(productId || ""), organizationId: profile.user.organizationId, deletedAt: null },
+    data: { costPrice: value },
+  });
+  if (updated.count === 0) return { error: "Product not found." };
+
+  updateTag("inventory");
+  revalidatePath("/inventory");
+  return { costPrice: value };
+}
+
+// ─── Edit a saved bill on the sale screen ────────────────────────────────────
+
+export interface CashierSaleForEdit {
+  orderId: string;
+  orderNumber: string;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  customerId: string | null;
+  totalAmount: number;
+  paidAmount: number;
+  dueDateIso: string | null;
+  lines: Array<{
+    productId: string;
+    sku: string;
+    name: string;
+    quantity: number;
+    saleUnit: CashierSaleUnit;
+    unitPrice: number;
+    discountPct: number;
+    costPrice: number;
+    /** Stock units this bill already took — they count as available while editing */
+    stockUnitsInBill: number;
+  }>;
+}
+
+async function findLinkedReturn(
+  client: Prisma.TransactionClient,
+  organizationId: string,
+  orderId: string,
+  productIds: string[]
+) {
+  if (productIds.length === 0) return false;
+  const logs = await client.inventoryLog.findMany({
+    where: { organizationId, changeType: "RETURN", productId: { in: productIds } },
+    select: { note: true },
+  });
+  return logs.some((log) => parseReturnNote(log.note)?.salesOrderId === orderId);
+}
+
+/** Load a saved bill so it can be opened on the sale screen and changed. */
+export async function getCashierSaleForEdit(
+  orderId: string
+): Promise<{ error?: string; sale?: CashierSaleForEdit }> {
+  let profile: Awaited<ReturnType<typeof requireActionPermission>>;
+  try {
+    profile = await requireActionPermission("invoicesManage");
+  } catch {
+    return { error: "You do not have permission to edit invoices." };
+  }
+  const organizationId = profile.user.organizationId;
+
+  const order = await db.salesOrder.findFirst({
+    where: { id: String(orderId || ""), organizationId, deletedAt: null },
+    select: {
+      id: true,
+      orderNumber: true,
+      totalAmount: true,
+      customerId: true,
+      items: {
+        select: {
+          productId: true,
+          quantity: true,
+          price: true,
+          metadata: true,
+          product: { select: { sku: true, name: true, costPrice: true } },
+        },
+      },
+      invoices: {
+        where: { type: "SALES", deletedAt: null, status: { not: "CANCELLED" } },
+        select: { id: true, invoiceNumber: true, paidAmount: true, dueDate: true },
+        orderBy: { createdAt: "asc" },
+        take: 1,
+      },
+    },
+  });
+  if (!order) return { error: "This bill was not found. It may have been deleted." };
+
+  if (await findLinkedReturn(db, organizationId, order.id, order.items.map((i) => i.productId))) {
+    return { error: `Bill ${order.orderNumber} has items returned against it, so it cannot be edited. Use Returns instead.` };
+  }
+
+  const invoice = order.invoices[0] ?? null;
+  return {
+    sale: {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      invoiceId: invoice?.id ?? null,
+      invoiceNumber: invoice?.invoiceNumber ?? null,
+      customerId: order.customerId,
+      totalAmount: toMoney(order.totalAmount),
+      paidAmount: toMoney(invoice?.paidAmount ?? order.totalAmount),
+      dueDateIso: invoice?.dueDate ? invoice.dueDate.toISOString() : null,
+      lines: order.items.map((item) => {
+        const metadata = asObject(item.metadata);
+        const saleUnit = normalizeSaleUnit(typeof metadata.saleUnit === "string" ? metadata.saleUnit : null);
+        const entered = Number(metadata.enteredQuantity);
+        const quantity =
+          Number.isFinite(entered) && entered > 0
+            ? saleUnit === "KG" ? Number(entered.toFixed(3)) : Math.floor(entered)
+            : stockUnitsToEnteredQuantity(saleUnit, item.quantity);
+        return {
+          productId: item.productId,
+          sku: item.product.sku,
+          name: item.product.name,
+          quantity,
+          saleUnit,
+          unitPrice: toMoney(item.price),
+          discountPct: clampDiscountPct(typeof metadata.discountPct === "number" ? metadata.discountPct : 0),
+          costPrice: toMoney(item.product.costPrice ?? 0),
+          stockUnitsInBill: item.quantity,
+        };
+      }),
+    },
+  };
+}
+
+/**
+ * Save changes to a bill opened from Invoices → Edit.
+ * Items can be added, removed or changed: stock is put back for what was taken out
+ * and taken for what was added. The bill keeps its number and its sales invoice;
+ * the invoice lines and totals are rebuilt. Money: extra paid now is recorded as a
+ * payment, and money given back (total went below what was paid) is recorded as a refund.
+ */
+export async function updateCashierSaleForCurrentOrganization(
+  orderId: string,
+  input: CashierCheckoutInput
+): Promise<CashierCheckoutResult> {
+  let profile: Awaited<ReturnType<typeof requireActionPermission>>;
+  try {
+    profile = await requireActionPermission("invoicesManage");
+  } catch {
+    return { error: "You do not have permission to edit invoices." };
+  }
+  const organizationId = profile.user.organizationId;
+
+  const parsed = normalizeCheckoutItems(input.items);
+  if ("error" in parsed) return { error: parsed.error };
+  const lines = parsed.lines;
+
+  let resolvedCustomer: { id: string; name: string; paymentTerms: number } | null = null;
+  if (input.customerId) {
+    resolvedCustomer = await db.customer.findFirst({
+      where: { id: input.customerId, organizationId, deletedAt: null },
+      select: { id: true, name: true, paymentTerms: true },
+    });
+    if (!resolvedCustomer) return { error: "Selected customer not found." };
+  }
+
+  try {
+    const receipt = await db.$transaction(async (tx) => {
+      const order = await tx.salesOrder.findFirst({
+        where: { id: String(orderId || ""), organizationId, deletedAt: null },
+        select: {
+          id: true,
+          orderNumber: true,
+          date: true,
+          items: { select: { productId: true, quantity: true, metadata: true } },
+          invoices: {
+            where: { type: "SALES", deletedAt: null, status: { not: "CANCELLED" } },
+            select: { id: true, invoiceNumber: true, paidAmount: true, taxAmount: true, status: true },
+            orderBy: { createdAt: "asc" },
+            take: 1,
+          },
+        },
+      });
+      if (!order) throw new Error("This bill was not found. It may have been deleted.");
+
+      const oldUnits = new Map<string, number>();
+      for (const item of order.items) oldUnits.set(item.productId, (oldUnits.get(item.productId) ?? 0) + item.quantity);
+      const newUnits = new Map<string, number>();
+      for (const line of lines) newUnits.set(line.productId, (newUnits.get(line.productId) ?? 0) + line.requiredStockUnits);
+
+      const allProductIds = Array.from(new Set([...oldUnits.keys(), ...newUnits.keys()]));
+      if (await findLinkedReturn(tx, organizationId, order.id, allProductIds)) {
+        throw new Error(`Bill ${order.orderNumber} has items returned against it, so it cannot be edited. Use Returns instead.`);
+      }
+
+      const products = await tx.product.findMany({
+        where: { organizationId, id: { in: Array.from(newUnits.keys()) } },
+        select: { id: true, sku: true, name: true, costPrice: true },
+      });
+      if (products.length !== newUnits.size) throw new Error("Some selected products no longer exist in your inventory.");
+      const productById = new Map(products.map((p) => [p.id, p]));
+
+      // ── Stock: only the difference moves ──────────────────────────────
+      for (const productId of allProductIds) {
+        const delta = (newUnits.get(productId) ?? 0) - (oldUnits.get(productId) ?? 0);
+        if (delta > 0) {
+          const updated = await tx.product.updateMany({
+            where: { id: productId, organizationId, currentStock: { gte: delta } },
+            data: { currentStock: { decrement: delta } },
+          });
+          if (updated.count === 0) {
+            const p = productById.get(productId);
+            throw new Error(p ? `Not enough stock for ${p.name} (${p.sku}).` : "Insufficient stock for one or more products.");
+          }
+          await tx.inventoryLog.create({
+            data: { organizationId, productId, changeType: "SALE", quantity: delta, note: `Bill ${order.orderNumber} edited — ${delta} more sold` },
+          });
+        } else if (delta < 0) {
+          await tx.product.updateMany({
+            where: { id: productId, organizationId },
+            data: { currentStock: { increment: -delta } },
+          });
+          await tx.inventoryLog.create({
+            data: { organizationId, productId, changeType: "MANUAL", quantity: -delta, note: `Stock restored — bill ${order.orderNumber} edited` },
+          });
+        }
+      }
+
+      const updatedProducts = await tx.product.findMany({
+        where: { organizationId, id: { in: Array.from(newUnits.keys()) } },
+        select: { id: true, currentStock: true },
+      });
+      const stockById = new Map(updatedProducts.map((p) => [p.id, p.currentStock]));
+
+      // Keep each line's original cost when the product was already on the bill
+      const oldCostByProduct = new Map<string, number>();
+      for (const item of order.items) {
+        const meta = asObject(item.metadata);
+        if (typeof meta.costPrice === "number") oldCostByProduct.set(item.productId, meta.costPrice);
+      }
+      const firstMeta = asObject(order.items[0]?.metadata);
+      const cashierName = typeof firstMeta.cashierName === "string" && firstMeta.cashierName.trim() ? firstMeta.cashierName.trim() : profile.user.name;
+
+      let grossSubtotal = 0;
+      let discountTotal = 0;
+      const receiptLines: CashierReceiptLine[] = lines.map((line) => {
+        const product = productById.get(line.productId)!;
+        const lineGross = toMoney(line.quantity * line.unitPrice);
+        const lineDiscountAmt = toMoney(lineGross * (line.discountPct ?? 0) / 100);
+        const lineTotal = toMoney(lineGross - lineDiscountAmt);
+        grossSubtotal = toMoney(grossSubtotal + lineGross);
+        discountTotal = toMoney(discountTotal + lineDiscountAmt);
+        const costPrice = toMoney(oldCostByProduct.get(product.id) ?? product.costPrice ?? 0);
+        return {
+          productId: product.id,
+          sku: product.sku,
+          name: product.name,
+          quantity: line.quantity,
+          saleUnit: line.saleUnit,
+          stockUnitsDeducted: line.requiredStockUnits,
+          unitPrice: line.unitPrice,
+          discountPct: line.discountPct ?? 0,
+          discountAmount: lineDiscountAmt,
+          lineTotal,
+          remainingStock: stockById.get(product.id) ?? 0,
+          costPrice,
+          profit: toMoney(lineTotal - costPrice * line.requiredStockUnits),
+        };
+      });
+
+      const totalAmount = toMoney(grossSubtotal - discountTotal);
+      const existingInvoice = order.invoices[0] ?? null;
+      const alreadyPaid = toMoney(existingInvoice?.paidAmount ?? 0);
+
+      const requestedPaid = input.paidAmount;
+      const paidAmount =
+        requestedPaid === null || requestedPaid === undefined || !Number.isFinite(Number(requestedPaid))
+          ? totalAmount
+          : toMoney(Math.min(totalAmount, Math.max(0, Number(requestedPaid))));
+      const balanceAmount = toMoney(totalAmount - paidAmount);
+      if (balanceAmount > 0 && !resolvedCustomer) {
+        throw new Error("Select a customer to leave part of this bill on credit (loan). Walk-in bills must be paid in full.");
+      }
+      const dueDate = balanceAmount > 0 ? resolveDueDate(input.dueDateIso, resolvedCustomer?.paymentTerms ?? 30) : null;
+
+      await tx.salesOrder.update({
+        where: { id: order.id },
+        data: { totalAmount, customerId: resolvedCustomer?.id ?? null },
+      });
+      await tx.orderItem.deleteMany({ where: { salesOrderId: order.id } });
+      await tx.orderItem.createMany({
+        data: receiptLines.map((line, index) => ({
+          salesOrderId: order.id,
+          productId: line.productId,
+          quantity: line.stockUnitsDeducted,
+          price: line.unitPrice,
+          metadata: {
+            saleUnit: line.saleUnit,
+            enteredQuantity: line.quantity,
+            stockUnitsDeducted: line.stockUnitsDeducted,
+            discountPct: line.discountPct,
+            costPrice: line.costPrice ?? 0,
+            ...(index === 0 ? { cashierName, editedBy: profile.user.name, editedAtIso: new Date().toISOString() } : {}),
+          } as object,
+        })),
+      });
+
+      const currency = profile.user.organization.currencyCode;
+      const invoiceItems = receiptLines.map((line) => ({
+        description: line.name,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        lineTotal: line.lineTotal,
+        productId: line.productId,
+      }));
+
+      let invoiceId: string;
+      let invoiceNumber: string;
+      if (existingInvoice) {
+        invoiceId = existingInvoice.id;
+        invoiceNumber = existingInvoice.invoiceNumber;
+        await tx.invoiceItem.deleteMany({ where: { invoiceId } });
+        await tx.invoice.update({
+          where: { id: invoiceId },
+          data: {
+            subtotal: grossSubtotal,
+            discountAmount: discountTotal,
+            taxAmount: 0,
+            totalAmount,
+            paidAmount,
+            balanceAmount,
+            status: invoiceStatusFor(totalAmount, paidAmount),
+            dueDate: dueDate ?? order.date,
+            items: { create: invoiceItems },
+          },
+        });
+      } else {
+        const created = await tx.invoice.create({
+          data: {
+            invoiceNumber: await buildInvoiceNumber("SI", organizationId, "SALES", tx),
+            type: "SALES",
+            status: invoiceStatusFor(totalAmount, paidAmount),
+            issueDate: order.date,
+            dueDate: dueDate ?? order.date,
+            subtotal: grossSubtotal,
+            discountAmount: discountTotal,
+            totalAmount,
+            paidAmount,
+            balanceAmount,
+            currency,
+            notes: `Cashier bill ${order.orderNumber}`,
+            organizationId,
+            salesOrderId: order.id,
+            createdByUserId: profile.user.id,
+            items: { create: invoiceItems },
+          },
+          select: { id: true, invoiceNumber: true },
+        });
+        invoiceId = created.id;
+        invoiceNumber = created.invoiceNumber;
+      }
+
+      // ── Money difference ─────────────────────────────────────────────
+      const moneyDelta = toMoney(paidAmount - alreadyPaid);
+      if (moneyDelta > 0) {
+        const payment = await tx.invoicePayment.create({
+          data: {
+            invoiceId, organizationId, amount: moneyDelta, currency, method: "CASH", gateway: "MANUAL",
+            status: "COMPLETED", paidAt: new Date(), createdByUserId: profile.user.id,
+            metadata: { source: "CASHIER_BILL_EDIT" },
+          },
+          select: { id: true },
+        });
+        await tx.accountTransaction.create({
+          data: {
+            organizationId, invoiceId, invoicePaymentId: payment.id, source: "INVOICE_PAYMENT", direction: "INCOMING",
+            gateway: "MANUAL", method: "CASH", status: "COMPLETED", amount: moneyDelta, currency,
+            description: `Extra payment after editing ${order.orderNumber} (${invoiceNumber})`, occurredAt: new Date(),
+          },
+        });
+      } else if (moneyDelta < 0) {
+        await tx.accountTransaction.create({
+          data: {
+            organizationId, invoiceId, source: "MANUAL_ENTRY", direction: "OUTGOING",
+            gateway: "MANUAL", method: "CASH", status: "COMPLETED", amount: -moneyDelta, currency,
+            description: `Refund to customer after editing ${order.orderNumber} (${invoiceNumber})`, occurredAt: new Date(),
+          },
+        });
+      }
+
+      return {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        createdAtIso: order.date.toISOString(),
+        subtotal: grossSubtotal,
+        discountTotal,
+        totalAmount,
+        itemCount: Number(receiptLines.reduce((count, line) => count + line.quantity, 0).toFixed(3)),
+        cashierName,
+        customerName: resolvedCustomer?.name ?? null,
+        customerId: resolvedCustomer?.id ?? null,
+        organizationName: profile.user.organization.name,
+        currencyCode: currency,
+        items: receiptLines,
+        profit: toMoney(receiptLines.reduce((sum, line) => sum + (line.profit ?? 0), 0)),
+        invoiceId,
+        paidAmount,
+        balanceAmount,
+        dueDateIso: dueDate ? dueDate.toISOString() : null,
+      } satisfies CashierSaleReceipt;
+    }, { maxWait: 10_000, timeout: 30_000 });
+
+    for (const tag of ["inventory", "dashboard", "analytics"]) updateTag(tag);
+    for (const path of ["/invoices", `/invoices/${receipt.invoiceId}`, "/loans", "/customers", "/sales", "/dashboard", "/cashier", "/inventory", "/analytics", "/accounts"]) {
+      revalidatePath(path);
+    }
+    checkAndCreateLowStockNotifications(organizationId).catch(() => {});
+    return { receipt };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not save the changes. Please try again." };
+  }
 }

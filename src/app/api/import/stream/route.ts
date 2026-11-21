@@ -5,6 +5,7 @@ import { executeImport } from "@/lib/import/executor";
 import { logImport } from "@/lib/actions/import-log";
 import { autoMapColumns } from "@/lib/import/mapper";
 import type { FileFormat, ColumnMapping } from "@/lib/column-config/types";
+import { requireApiSession } from "@/lib/api-session";
 
 /**
  * POST /api/import/stream
@@ -15,8 +16,9 @@ import type { FileFormat, ColumnMapping } from "@/lib/column-config/types";
  *   file: File
  *   entityType: "inventory" | "customers" | "suppliers"
  *   mappings?: string (JSON-encoded ColumnMapping[])
- *   organizationId: string
- *   userId: string
+ *
+ * The organization and user always come from the signed-in session; any
+ * organizationId/userId fields sent by the client are ignored.
  *
  * SSE events:
  *   data: {"phase":"parsing","message":"Parsing file..."}
@@ -26,6 +28,11 @@ import type { FileFormat, ColumnMapping } from "@/lib/column-config/types";
  *   data: {"phase":"error","message":"..."}
  */
 export async function POST(req: NextRequest) {
+  const auth = await requireApiSession({ action: "csvImport" });
+  if (auth.response) return auth.response;
+
+  const organizationId = auth.profile.user.organization.id;
+  const userId = auth.profile.user.id;
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -39,8 +46,6 @@ export async function POST(req: NextRequest) {
         const file = formData.get("file") as File | null;
         const entityType = (formData.get("entityType") as string) || "inventory";
         const mappingsJson = formData.get("mappings") as string | null;
-        const organizationId = (formData.get("organizationId") as string) || "";
-        const userId = (formData.get("userId") as string) || "";
 
         if (!file) {
           sendEvent({ phase: "error", message: "No file provided" });

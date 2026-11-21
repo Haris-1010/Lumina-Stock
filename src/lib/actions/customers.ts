@@ -1,6 +1,7 @@
 "use server";
 
 import { customerCode } from "@/lib/customer-code";
+import { nextCustomerCode } from "@/lib/customer-sequence";
 import { db } from "@/lib/db";
 import { requireActionPermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
@@ -83,7 +84,7 @@ export async function createCustomerForCurrentOrganization(
     data: {
       organizationId: profile.user.organizationId,
       name,
-      metadata: { code: input.code?.trim() || "" },
+      metadata: { code: input.code?.trim() || (await nextCustomerCode(profile.user.organizationId)) },
       email: input.email?.trim() || null,
       phone: input.phone?.trim() || null,
       address: input.address?.trim() || null,
@@ -120,7 +121,10 @@ export async function updateCustomerForCurrentOrganization(
     where: { id: customerId },
     data: {
       name,
-      metadata: { ...(existing.metadata as Record<string, string> | null), code: input.code?.trim() || "" },
+      metadata: {
+        ...(existing.metadata as Record<string, string> | null),
+        code: input.code?.trim() || (await nextCustomerCode(existing.organizationId)),
+      },
       email: input.email?.trim() || null,
       phone: input.phone?.trim() || null,
       address: input.address?.trim() || null,

@@ -75,6 +75,8 @@ export interface InvoiceListItem {
   balanceAmount: number;
   currency: string;
   salesOrderNumber?: string | null;
+  /** Bill behind a sales invoice — edited on the sale screen */
+  salesOrderId?: string | null;
   purchaseOrderNumber?: string | null;
   supplierName?: string | null;
 }
@@ -94,6 +96,12 @@ export interface InvoicePaymentEntry {
 
 export interface InvoiceDetails extends InvoiceListItem {
   notes: string | null;
+  discountAmount?: number;
+  subtotal?: number;
+  taxAmount?: number;
+  /** Customer on the bill behind a sales invoice */
+  customerName?: string | null;
+  customerPhone?: string | null;
   items: Array<{
     id: string;
     description: string;

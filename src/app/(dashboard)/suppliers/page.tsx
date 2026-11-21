@@ -48,7 +48,7 @@ export default async function SuppliersPage() {
             {
               title: "How to use",
               items: [
-                "Add a supplier with their name, phone, and email.",
+                "Add a supplier with their name, contact person, and phone number.",
                 "Link suppliers to products so each product shows its source.",
                 "Create purchase orders directly linked to a supplier.",
                 "Track supplier performance rating based on delivery quality.",
