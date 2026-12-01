@@ -9,14 +9,18 @@ import { useI18n } from "@/components/providers/i18n-provider";
 import { useTheme } from "@/components/providers/theme-provider";
 import { LanguageSwitcher } from "./language-switcher";
 import { NotificationBell } from "./notification-bell";
+import { UserMenu } from "./user-menu";
 import type { AppNotification } from "@/lib/actions/notifications";
 
 export function Header({
+  userName,
+  userEmail,
   initialNotifications = [],
   initialUnreadCount = 0,
   onMenuClick,
 }: {
   userName?: string;
+  userEmail?: string;
   initialNotifications?: AppNotification[];
   initialUnreadCount?: number;
   onMenuClick?: () => void;
@@ -128,6 +132,7 @@ export function Header({
           initialUnreadCount={initialUnreadCount}
         />
 
+        {userName && <UserMenu userName={userName} userEmail={userEmail} />}
 
       </div>
     </header>

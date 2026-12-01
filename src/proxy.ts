@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { secureCookiesEnabled } from "@/lib/cookie-security";
 
 const APP_DOMAIN = process.env.NEXT_PUBLIC_APP_DOMAIN ?? "localhost";
 const SUBDOMAIN_COOKIE = "lumina-subdomain";
@@ -34,7 +35,7 @@ function applySubdomainCookie(response: NextResponse, subdomain: string | null) 
     response.cookies.set(SUBDOMAIN_COOKIE, subdomain, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookiesEnabled(),
       path: "/",
       maxAge: 60 * 60 * 24,
     });

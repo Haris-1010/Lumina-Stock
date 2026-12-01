@@ -10,3 +10,6 @@ backups/
 .codex/
 .agents/
 
+
+# Offline kit: big installers downloaded once (deploy/Make-Kit.ps1)
+deploy/installers/

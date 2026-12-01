@@ -224,3 +224,36 @@ Your app already has subdomain support built:
 2. Push to remote (`git push origin dev/release`)
 3. Wait for Vercel build to complete
 4. Use incognito mode to avoid cache issues
+
+---
+
+## Offline kit (shop PC, no internet)
+
+Same idea as the MediCoreX and POS kits: one folder on a USB stick that installs
+Lumina Stock on a Windows PC with its own PostgreSQL database.
+
+### Make a kit (development PC)
+
+Double-click **`deploy\Make-Kit.cmd`**. It builds the app, then writes a new folder
+`D:\LuminaKit_<date>_<time>` plus a `.zip` of it, and opens the folder.
+Options: `deploy\Make-Kit.cmd -KitRoot E:\ -NoZip -CleanNpm`.
+
+Needs Node.js + npm and internet (for packages only). Offline installers go in
+`deploy\installers\` once (git-ignored) and every new kit copies them:
+
+- `postgresql-17.x-x-windows-x64.exe` — PostgreSQL 17 Windows installer (EnterpriseDB). Download it yourself.
+- `node-v22.x.x-win-x64.zip` — downloaded automatically (same version as the Node.js on the dev PC).
+
+The kit build uses `LUMINA_STANDALONE=1` (Next.js `output: "standalone"`); Vercel
+builds are unchanged. The dev PC's `.env` files are removed from the kit.
+
+### Install / update (shop PC)
+
+Double-click **`Install.cmd`** in the kit (see the kit's `README.txt`). It installs
+PostgreSQL (if missing), Node.js, the website in `C:\LuminaStock`, creates the store and
+the owner account, runs the website at Windows startup on `http://<pc>:3000`, and
+schedules a nightly database backup. Running it again on an installed PC updates it
+(backup first, data kept). `Reset-AdminPassword.cmd` gives the owner a new password.
+
+The offline install serves plain `http://` on the local network, so its settings set
+`COOKIE_SECURE=false` (otherwise the browser drops the sign-in cookie on LAN addresses).

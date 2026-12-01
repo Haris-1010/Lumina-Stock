@@ -34,6 +34,7 @@ export default async function DashboardLayout({
       orgName={user.organization.name}
       orgLogoUrl={user.organization.logoUrl ?? undefined}
       userName={user.name}
+      userEmail={user.email}
       showEnterprise={canAccessPlatformControls}
       pagePermissions={permissions.pages}
       initialNotifications={notificationSummary.notifications}

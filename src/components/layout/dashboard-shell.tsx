@@ -17,6 +17,7 @@ interface DashboardShellProps {
   orgName: string;
   orgLogoUrl?: string;
   userName?: string;
+  userEmail?: string;
   showEnterprise?: boolean;
   pagePermissions?: PagePermissionMap;
   initialNotifications?: AppNotification[];
@@ -29,6 +30,7 @@ export function DashboardShell({
   orgName,
   orgLogoUrl,
   userName,
+  userEmail,
   showEnterprise,
   pagePermissions,
   initialNotifications = [],
@@ -94,6 +96,7 @@ export function DashboardShell({
           <div className="flex-shrink-0">
             <Header
               userName={userName}
+              userEmail={userEmail}
               initialNotifications={initialNotifications}
               initialUnreadCount={initialUnreadCount}
               onMenuClick={() => setSidebarOpen(true)}
