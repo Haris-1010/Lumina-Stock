@@ -1,0 +1,11 @@
+{
+  "name": "lumina-stock-kit-tools",
+  "private": true,
+  "description": "Installer helpers for the Lumina Stock offline kit: Prisma CLI (database schema) and lumina-setup.mjs (store + owner account). Make-Kit.ps1 fills in the versions from the app's package-lock.json.",
+  "type": "module",
+  "dependencies": {
+    "@prisma/client": "0.0.0",
+    "bcryptjs": "0.0.0",
+    "prisma": "0.0.0"
+  }
+}

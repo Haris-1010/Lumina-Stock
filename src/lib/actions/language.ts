@@ -6,6 +6,7 @@ import {
   resolveLanguage,
   type AppLanguage,
 } from "@/lib/i18n";
+import { secureCookiesEnabled } from "@/lib/cookie-security";
 
 export async function setLanguagePreference(nextLanguage: string): Promise<{
   success: true;
@@ -17,7 +18,7 @@ export async function setLanguagePreference(nextLanguage: string): Promise<{
   cookieStore.set(LANGUAGE_COOKIE_NAME, language, {
     httpOnly: false,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookiesEnabled(),
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
   });
