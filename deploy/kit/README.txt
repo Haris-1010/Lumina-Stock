@@ -7,8 +7,12 @@ INSTALL ON A NEW PC
   3. Answer the questions (store name, phone, city, owner's name and login email, port).
   4. The owner's email + TEMPORARY password are shown at the end and saved in
      C:\LuminaStockData\FirstLogin.txt (opens in Notepad; only administrators can read it).
-  5. The browser opens http://localhost:3000/sign-in. Sign in with that email and password,
-     then choose your own password (round button top-right > Change Password) and delete FirstLogin.txt.
+  5. The browser opens the License page (http://localhost:3000/license). Send its
+     Installation ID to your Lumina Stock provider (WhatsApp is fine; it is also in
+     C:\LuminaStockData\InstallationID.txt). Click "Choose license file", pick the .json file
+     you receive, then "Install license" and "Continue to sign in".
+  6. Sign in with the email and password, then choose your own password (round button
+     top-right > Change Password) and delete FirstLogin.txt.
 
   FORGOTTEN PASSWORD: double-click Reset-AdminPassword.cmd. It gives the store owner a
   NEW temporary password (shown + saved in FirstLogin.txt). Nothing else is changed.
@@ -46,11 +50,20 @@ BACKUPS
     "C:\Program Files\PostgreSQL\17\bin\pg_restore.exe" -h localhost -U postgres
         -d lumina_stock --clean --if-exists C:\LuminaStockData\Backups\<file>.dump
 
+LICENSE
+  Lumina Stock only works with a license file made for this PC. When it expires the
+  program stops (all data is kept) until a new license file is installed on the License
+  page (http://localhost:3000/license). 15 days before the end a warning shows at the top.
+  Renewal = just a new license file. A new PC (or Windows re-installed) gets a new
+  Installation ID and needs a new license.
+  Keep the date and time of this PC correct: a clock turned back stops the program.
+
 WHERE THINGS ARE
   Program          C:\LuminaStock\app          (website)  and  C:\LuminaStock\node (Node.js)
   Settings         C:\LuminaStock\lumina.env   (port, database login, secret key)
   Database         PostgreSQL, database "lumina_stock", user "lumina"
   Backups          C:\LuminaStockData\Backups
+  License          C:\ProgramData\LuminaStock\license.json (copied into Backups\License every night)
   PostgreSQL admin C:\LuminaStockData\postgres-superuser.json (only if this kit installed PostgreSQL)
 
 OFFLINE NOTES

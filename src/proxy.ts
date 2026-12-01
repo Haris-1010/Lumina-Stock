@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { secureCookiesEnabled } from "@/lib/cookie-security";
+import { getLicenseState, isLicenseEnforced } from "@/lib/license/offline-license";
 
 const APP_DOMAIN = process.env.NEXT_PUBLIC_APP_DOMAIN ?? "localhost";
 const SUBDOMAIN_COOKIE = "lumina-subdomain";
@@ -45,8 +46,29 @@ function applySubdomainCookie(response: NextResponse, subdomain: string | null) 
   response.cookies.delete(SUBDOMAIN_COOKIE);
 }
 
+// Offline installs (LICENSE_MODE=offline): without a valid license only the License page
+// and what it needs are reachable. Cloud deployments never set LICENSE_MODE.
+function licenseBlock(request: NextRequest): NextResponse | null {
+  if (!isLicenseEnforced()) return null;
+  const { pathname } = request.nextUrl;
+  if (pathname === "/license" || pathname.startsWith("/api/license") || pathname.startsWith("/_next") || pathname.startsWith("/favicon")) {
+    return null;
+  }
+  const state = getLicenseState();
+  if (state.valid) return null;
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: state.message, license: state.status }, { status: 403 });
+  }
+  const url = request.nextUrl.clone();
+  url.pathname = "/license";
+  url.search = "";
+  return NextResponse.redirect(url);
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const blocked = licenseBlock(request);
+  if (blocked) return blocked;
   const subdomain = getSubdomain(request.headers.get("host") ?? "");
   const requestHeaders = new Headers(request.headers);
 
