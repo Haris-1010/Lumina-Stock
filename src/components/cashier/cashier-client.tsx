@@ -866,7 +866,26 @@ export function CashierClient({
       current.quantity + step
     );
 
-    const nextStockUsed = toStockUnits(current.saleUnit, nextQuantity);
+    setFeedback(null);
+    clearQuantityDraft(productId);
+    setCart((prev) =>
+      prev.map((line) =>
+        line.productId === productId ? { ...line, quantity: nextQuantity } : line
+      )
+    );
+  }
+
+  /** ↑/↓ in the qty box: one step up or down (starting from whatever is typed), never below one step. */
+  function stepQuantityWithArrow(productId: string, direction: 1 | -1) {
+    setActiveLineId(productId);
+    const current = cart.find((line) => line.productId === productId);
+    if (!current) return;
+
+    const step = quantityStepForSaleUnit(current.saleUnit);
+    const draft = Number.parseFloat(quantityDraftByProductId[productId] ?? "");
+    const base = Number.isFinite(draft) ? draft : current.quantity;
+    const nextQuantity = normalizeEnteredQuantity(current.saleUnit, Math.max(step, base + direction * step));
+
     setFeedback(null);
     clearQuantityDraft(productId);
     setCart((prev) =>
@@ -2244,6 +2263,11 @@ export function CashierClient({
                           onBlur={() => commitQuantityDraft(line.productId)}
                           onKeyDown={(event) => {
                             if (event.ctrlKey || event.metaKey) return;
+                            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                              event.preventDefault();
+                              stepQuantityWithArrow(line.productId, event.key === "ArrowUp" ? 1 : -1);
+                              return;
+                            }
                             if (event.key === "Tab" || event.key === "Enter") {
                               event.preventDefault();
                               focusField(event.shiftKey ? priceRefs.current[line.productId] : discountRefs.current[line.productId]);
