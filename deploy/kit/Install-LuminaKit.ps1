@@ -216,10 +216,11 @@ function Show-Credentials($c, [string]$url) {
         "Store              : $($c.store)",
         "Address            : $url",
         "Login email        : $($c.email)",
-        "Password           : $($c.password)",
+        "Temporary password : $($c.password)",
         '',
-        '1. Sign in with the email and password above.',
-        '2. Keep the password somewhere safe, then delete this file.',
+        '1. Sign in with the email and temporary password above.',
+        '2. Choose your own password in Settings > Change Password.',
+        '3. Delete this file afterwards.',
         '   Forgotten password: run Reset-AdminPassword.cmd from the kit.'
     ) -join "`r`n"
     Write-Utf8 $firstLoginFile $text

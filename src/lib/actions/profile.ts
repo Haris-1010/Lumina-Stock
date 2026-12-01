@@ -65,3 +65,43 @@ export async function updateCurrentUserEmail(input: {
 
   return { success: true, email: newEmail };
 }
+
+/**
+ * Lets the signed-in user change their own password. Requires the current
+ * password and uses the same rules as employee passwords (8+ characters,
+ * one uppercase letter, one number).
+ */
+export async function changeCurrentUserPassword(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ success: true } | { error: string }> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { error: "You must be signed in to change your password." };
+  }
+
+  const { currentPassword, newPassword } = input;
+  if (!currentPassword || !newPassword) {
+    return { error: "Enter your current password and a new password." };
+  }
+
+  if (newPassword.length < 8) return { error: "New password must be at least 8 characters." };
+  if (!/[A-Z]/.test(newPassword)) return { error: "New password must contain at least one uppercase letter." };
+  if (!/[0-9]/.test(newPassword)) return { error: "New password must contain at least one number." };
+
+  const passwordValid = await bcrypt.compare(currentPassword, user.passwordHash);
+  if (!passwordValid) {
+    return { error: "Current password is incorrect." };
+  }
+
+  if (await bcrypt.compare(newPassword, user.passwordHash)) {
+    return { error: "The new password must be different from the current one." };
+  }
+
+  await db.user.update({
+    where: { id: user.id },
+    data: { passwordHash: await bcrypt.hash(newPassword, 12) },
+  });
+
+  return { success: true };
+}

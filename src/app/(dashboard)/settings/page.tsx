@@ -7,6 +7,7 @@ import { BrandingSettings } from "@/components/settings/branding-settings";
 import { PermissionManager } from "@/components/settings/permission-manager";
 import { CsvImportControl } from "@/components/settings/csv-import-control";
 import { WebImporter } from "@/components/settings/web-importer";
+import { PasswordSettings } from "@/components/settings/password-settings";
 import { getApiKeysForCurrentOrganization } from "@/lib/actions/api-keys";
 import { getBillingSummaryForCurrentOrganization } from "@/lib/actions/billing";
 import { getPermissionSettingsForCurrentOrganization } from "@/lib/actions/permissions";
@@ -412,6 +413,21 @@ export default async function SettingsPage({
               initialPhone={(user?.organization as { phone?: string | null })?.phone}
               initialWebsiteUrl={(user?.organization as { websiteUrl?: string | null })?.websiteUrl}
             />
+          </CardContent>
+        </Card>
+
+        {/* Change own password — every signed-in user */}
+        <Card id="password" className="lg:col-span-2 scroll-mt-24">
+          <CardHeader>
+            <CardTitle>{language === "ur" ? "پاس ورڈ تبدیل کریں" : "Change Password"}</CardTitle>
+            <CardDescription>
+              {language === "ur"
+                ? `آپ ${user?.email ?? ""} سے سائن اِن ہیں۔ تبدیلی کے لیے موجودہ پاس ورڈ ضروری ہے۔`
+                : `You are signed in as ${user?.email ?? ""}. Your current password is needed to change it.`}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PasswordSettings language={language} />
           </CardContent>
         </Card>
       </div>
