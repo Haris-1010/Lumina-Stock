@@ -62,6 +62,7 @@ const englishMessages = {
   "nav.accounts": "Accounts",
   "nav.projects": "Projects",
   "nav.labour": "Labour",
+  "nav.expenses": "Expense",
   "nav.contractors": "Contractors",
 
   "landing.nav.features": "Features",
@@ -623,6 +624,7 @@ const urduMessages: MessageCatalog = {
   "nav.accounts": "اکاؤنٹس",
   "nav.projects": "پروجیکٹس",
   "nav.labour": "لیبر",
+  "nav.expenses": "اخراجات",
   "nav.contractors": "ٹھیکیدار",
 
   "landing.nav.features": "فیچرز",

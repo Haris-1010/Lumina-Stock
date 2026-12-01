@@ -542,30 +542,14 @@ export async function completeCashierSaleForCurrentOrganization(
         );
       }
 
-      // ── Atomic stock check + decrement ──────────────────────────
-      // Instead of reading stock then decrementing (which has a race
-      // window), we use conditional updateMany with `gte` to atomically
-      // check AND deduct in one DB operation. If 0 rows affected, the
-      // stock was insufficient and the transaction rolls back.
+      // ── Stock decrement ─────────────────────────────────────────
+      // A bill is never blocked by low stock: the shop has already handed
+      // the goods over, so stock may go negative until the next purchase.
       for (const [productId, requiredQty] of requiredStockByProductId) {
-        const updated = await tx.product.updateMany({
-          where: {
-            id: productId,
-            organizationId: profile.user.organizationId,
-            currentStock: { gte: requiredQty },
-          },
+        await tx.product.updateMany({
+          where: { id: productId, organizationId: profile.user.organizationId },
           data: { currentStock: { decrement: requiredQty } },
         });
-
-        if (updated.count === 0) {
-          // Re-read to give a precise error message
-          const stale = productById.get(productId);
-          throw new Error(
-            stale
-              ? `Not enough stock for ${stale.name} (${stale.sku}).`
-              : "Insufficient stock for one or more products."
-          );
-        }
       }
 
       // Re-read products to get the post-decrement stock values for the receipt
@@ -1068,14 +1052,11 @@ export async function updateCashierSaleForCurrentOrganization(
       for (const productId of allProductIds) {
         const delta = (newUnits.get(productId) ?? 0) - (oldUnits.get(productId) ?? 0);
         if (delta > 0) {
-          const updated = await tx.product.updateMany({
-            where: { id: productId, organizationId, currentStock: { gte: delta } },
+          // Low stock never blocks an edit; stock may go negative.
+          await tx.product.updateMany({
+            where: { id: productId, organizationId },
             data: { currentStock: { decrement: delta } },
           });
-          if (updated.count === 0) {
-            const p = productById.get(productId);
-            throw new Error(p ? `Not enough stock for ${p.name} (${p.sku}).` : "Insufficient stock for one or more products.");
-          }
           await tx.inventoryLog.create({
             data: { organizationId, productId, changeType: "SALE", quantity: delta, note: `Bill ${order.orderNumber} edited — ${delta} more sold` },
           });

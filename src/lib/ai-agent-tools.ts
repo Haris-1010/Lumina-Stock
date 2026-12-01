@@ -2,6 +2,7 @@ import "server-only";
 
 import type OpenAI from "openai";
 import { db } from "@/lib/db";
+import { createPurchaseOrderRecord } from "@/lib/purchase-orders-core";
 import { createNotificationForOrganization } from "@/lib/actions/notifications";
 import { searchMarketData } from "@/lib/market-search";
 import { addDays } from "date-fns";
@@ -303,26 +304,12 @@ export function createToolExecutors(organizationId: string): Record<string, Exec
 
       if (!supplierId) return fail("No suppliers found. Add a supplier first from the Suppliers page.");
 
-      const poNumber = `PO-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(Math.random() * 900 + 100)}`;
-      const totalCost = resolved.reduce((sum, r) => sum + (r.product?.costPrice ?? 0) * r.quantity, 0);
-
-      const po = await db.purchaseOrder.create({
-        data: {
-          organizationId,
-          supplierId,
-          poNumber,
-          status: "DRAFT",
-          totalCost,
-          items: {
-            create: resolved.map((r) => ({
-              productId: r.product!.id,
-              quantity: r.quantity,
-              cost: r.product!.costPrice,
-            })),
-          },
-        },
-        select: { id: true, poNumber: true, totalCost: true },
-      });
+      const po = await createPurchaseOrderRecord(
+        organizationId,
+        supplierId,
+        resolved.map((r) => ({ productId: r.product!.id, quantity: r.quantity, cost: r.product!.costPrice })),
+        { receive: false }
+      );
 
       return ok({
         message: "Purchase order created as DRAFT",

@@ -168,6 +168,10 @@ enum ExpenseCategory {
   FUEL
   OFFICE_EXPENSE
   MISCELLANEOUS
+  RENT
+  UTILITIES
+  SALARY
+  MAINTENANCE
 }
 
 enum PaymentMethodEntry {
@@ -502,6 +506,7 @@ model PurchaseOrder {
   items PurchaseOrderItem[]
   invoices Invoice[]
 
+  @@unique([organizationId, poNumber]) // short running number per store: 001, 002 …
   @@index([organizationId])
   @@index([organizationId, deletedAt, status]) // PO list with status filter
 }

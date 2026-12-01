@@ -369,7 +369,7 @@ export function CashierClient({
   }
 
   function selectProduct(product: CashierProduct) {
-    if (checkoutLock.current || product.currentStock <= 0) return;
+    if (checkoutLock.current) return;
     addProductToCart(product);
     setSearch("");
     setHighlightedProduct(0);
@@ -789,17 +789,6 @@ export function CashierClient({
   }, [filteredSaleHistory, safeHistoryPage, historyPageSize]);
 
   function addProductToCart(product: CashierProduct) {
-    if (product.currentStock <= 0) {
-      setFeedback({
-        type: "error",
-        message:
-          language === "ur"
-            ? `${withUrduMeaning(product.name, language)} اسٹاک سے ختم ہے۔`
-            : `${product.name} is out of stock.`,
-      });
-      return;
-    }
-
     const existing = cart.find((line) => line.productId === product.id);
     setActiveLineId(product.id);
     if (!existing) {
@@ -828,17 +817,6 @@ export function CashierClient({
     );
 
     const nextStockUsed = toStockUnits(existing.saleUnit, nextQuantity);
-    if (nextStockUsed > existing.maxStock) {
-      setFeedback({
-        type: "error",
-        message:
-          language === "ur"
-            ? `${withUrduMeaning(product.name, language)} کے لیے مزید اسٹاک دستیاب نہیں۔`
-            : `No more stock available for ${product.name}.`,
-      });
-      return;
-    }
-
     setFeedback(null);
     clearQuantityDraft(product.id);
     setCart((prev) =>
@@ -883,17 +861,6 @@ export function CashierClient({
     );
 
     const nextStockUsed = toStockUnits(current.saleUnit, nextQuantity);
-    if (nextStockUsed > current.maxStock) {
-      setFeedback({
-        type: "error",
-        message:
-          language === "ur"
-            ? `${withUrduMeaning(current.name, language)} کے لیے مزید اسٹاک دستیاب نہیں۔`
-            : `No more stock available for ${current.name}.`,
-      });
-      return;
-    }
-
     setFeedback(null);
     clearQuantityDraft(productId);
     setCart((prev) =>
@@ -937,18 +904,6 @@ export function CashierClient({
     }
 
     const stockUsed = toStockUnits(current.saleUnit, normalized);
-    if (stockUsed > current.maxStock) {
-      setFeedback({
-        type: "error",
-        message:
-          language === "ur"
-            ? `${withUrduMeaning(current.name, language)} کے لیے مطلوبہ مقدار دستیاب اسٹاک سے زیادہ ہے۔`
-            : `Requested quantity exceeds available stock for ${current.name}.`,
-      });
-      clearQuantityDraft(productId);
-      return;
-    }
-
     setFeedback(null);
     clearQuantityDraft(productId);
     setCart((prev) =>
@@ -1219,9 +1174,9 @@ export function CashierClient({
       saleUnit: line.saleUnit,
       discountPct: line.discountPct,
     }));
-    const invalidIndex = saleItems.findIndex((item, i) => !Number.isFinite(item.quantity) || item.quantity < 1 || !Number.isInteger(item.quantity) || item.quantity > cart[i].maxStock);
+    const invalidIndex = saleItems.findIndex((item, i) => !Number.isFinite(item.quantity) || item.quantity < 1 || !Number.isInteger(item.quantity));
     if (invalidIndex >= 0) {
-      setFeedback({ type: "error", message: "Enter a valid quantity within available stock before printing." });
+      setFeedback({ type: "error", message: "Enter a valid quantity before printing." });
       focusField(quantityRefs.current[saleItems[invalidIndex].productId]);
       return;
     }
@@ -1290,7 +1245,7 @@ export function CashierClient({
             discountPct: line.discountPct,
             discountAmount,
             lineTotal: toMoney(lineGross - discountAmount),
-            remainingStock: Math.max(0, line.maxStock - toStockUnits(line.saleUnit, line.quantity)),
+            remainingStock: line.maxStock - toStockUnits(line.saleUnit, line.quantity),
           };
         }),
       };
@@ -1316,7 +1271,7 @@ export function CashierClient({
           const cartLine = checkoutCart.find((l) => l.productId === product.id);
           if (!cartLine) return product;
           const deducted = toStockUnits(cartLine.saleUnit, cartLine.quantity);
-          return { ...product, currentStock: Math.max(0, product.currentStock - deducted) };
+          return { ...product, currentStock: product.currentStock - deducted };
         })
       );
 
@@ -2107,7 +2062,7 @@ export function CashierClient({
                   {filteredProducts.map((product, index) => {
                     const isOut = product.currentStock <= 0;
                     return (
-                      <div key={product.id} id={`product-option-${index}`} role="option" aria-selected={index === highlightedProduct} className={`${productKeyboardSelection && index === highlightedProduct ? "ring-1 ring-zinc-400 dark:ring-zinc-500 " : ""}flex items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors ${isOut ? "border-zinc-100 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 opacity-60" : "border-zinc-200/70 dark:border-zinc-700/60 bg-white dark:bg-zinc-900/60 hover:border-emerald-200 dark:hover:border-emerald-800/50 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/10"}`}>
+                      <div key={product.id} id={`product-option-${index}`} role="option" aria-selected={index === highlightedProduct} className={`${productKeyboardSelection && index === highlightedProduct ? "ring-1 ring-zinc-400 dark:ring-zinc-500 " : ""}flex items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors ${isOut ? "border-red-100 dark:border-red-900/40 bg-white dark:bg-zinc-900/60 hover:border-emerald-200 dark:hover:border-emerald-800/50" : "border-zinc-200/70 dark:border-zinc-700/60 bg-white dark:bg-zinc-900/60 hover:border-emerald-200 dark:hover:border-emerald-800/50 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/10"}`}>
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{withUrduMeaning(product.name, language)}</p>
                           <p className="truncate text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
@@ -2121,8 +2076,8 @@ export function CashierClient({
                               {labels.stock}: {product.currentStock}
                             </span>
                           </div>
-                          <button type="button" onClick={() => selectProduct(product)} disabled={isOut} className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${isOut ? "bg-zinc-100 text-zinc-400" : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"}`}>
-                            {isOut ? labels.outOfStock : labels.add}
+                          <button type="button" onClick={() => selectProduct(product)} className="rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">
+                            {labels.add}
                           </button>
                         </div>
                       </div>
@@ -2151,13 +2106,20 @@ export function CashierClient({
                     <Input
                       type="number"
                       min="0"
-                      step="0.01"
+                      step="1"
                       tabIndex={-1}
                       value={costDrafts[activeLine.productId] ?? String(activeLine.costPrice)}
                       onFocus={(event) => event.currentTarget.select()}
                       onChange={(event) => setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: event.target.value }))}
                       onBlur={() => commitCostDraft(activeLine.productId)}
                       onKeyDown={(event) => {
+                        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                          // Arrow keys move to the next whole rupee and drop any paisa (629.88 ↑ → 630, not 629.89)
+                          event.preventDefault();
+                          const current = Number.parseFloat(costDrafts[activeLine.productId] ?? String(activeLine.costPrice)) || 0;
+                          const next = Math.max(0, event.key === "ArrowUp" ? Math.floor(current) + 1 : Math.ceil(current) - 1);
+                          setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: String(next) }));
+                        }
                         if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
                         if (event.key === "Escape") { setCostDrafts((prev) => { const next = { ...prev }; delete next[activeLine.productId]; return next; }); }
                       }}

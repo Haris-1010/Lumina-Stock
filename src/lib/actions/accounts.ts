@@ -205,6 +205,7 @@ export async function createPettyCashSession(
   });
 
   revalidatePath("/accounts");
+  revalidatePath("/expenses");
   revalidatePath("/dashboard");
 
   return { success: true, sessionId: session.id };
@@ -224,7 +225,7 @@ export async function createExpense(
 
   if (!input.description?.trim())
     return { error: "Description is required." };
-  if (Number(input.amount) <= 0)
+  if (!Number.isFinite(Number(input.amount)) || Number(input.amount) <= 0)
     return { error: "Amount must be greater than zero." };
 
   const voucherNo = await generateCode(
@@ -250,6 +251,7 @@ export async function createExpense(
   });
 
   revalidatePath("/accounts");
+  revalidatePath("/expenses");
   revalidatePath("/dashboard");
 
   return { success: true, expenseId: expense.id };
@@ -273,6 +275,10 @@ export async function updateExpense(
     },
   });
   if (!existing) return { error: "Expense not found." };
+  if (!input.description?.trim())
+    return { error: "Description is required." };
+  if (!Number.isFinite(Number(input.amount)) || Number(input.amount) <= 0)
+    return { error: "Amount must be greater than zero." };
 
   await db.expenseEntry.update({
     where: { id: expenseId },
@@ -291,6 +297,7 @@ export async function updateExpense(
   });
 
   revalidatePath("/accounts");
+  revalidatePath("/expenses");
   revalidatePath("/dashboard");
 
   return { success: true, expenseId };
@@ -317,6 +324,7 @@ export async function deleteExpense(
   await db.expenseEntry.delete({ where: { id: expenseId } });
 
   revalidatePath("/accounts");
+  revalidatePath("/expenses");
   revalidatePath("/dashboard");
 
   return { success: true };

@@ -64,6 +64,10 @@ const CATEGORIES = [
   "FUEL",
   "OFFICE_EXPENSE",
   "MISCELLANEOUS",
+  "RENT",
+  "UTILITIES",
+  "SALARY",
+  "MAINTENANCE",
 ];
 
 const TABS = ["Petty Cash", "All Expenses", "Cash Book", "Bank Book"] as const;

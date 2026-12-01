@@ -18,6 +18,7 @@ import {
   Database,
   HardHat,
   Wallet,
+  Banknote,
   type LucideIcon,
 } from "lucide-react";
 import { LuminaLogomark } from "@/components/brand/lumina-logo";
@@ -48,6 +49,7 @@ const navigation: NavigationItem[] = [
   { key: "nav.analytics", href: "/analytics", icon: BarChart3, permissionKey: "analytics" },
   { key: "nav.labour", href: "/labour", icon: HardHat, permissionKey: "labour" },
   { key: "nav.settings", href: "/settings", icon: Settings, permissionKey: "settings" },
+  { key: "nav.expenses", href: "/expenses", icon: Banknote, permissionKey: "accounts" },
 ];
 
 export function Sidebar({

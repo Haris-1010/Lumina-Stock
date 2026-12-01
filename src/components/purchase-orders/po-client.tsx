@@ -29,7 +29,6 @@ import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import {
   autoGeneratePOs,
   generatePurchaseOrder,
-  updatePurchaseOrderStatus,
   deletePurchaseOrderForCurrentOrganization,
   updatePurchaseOrderForCurrentOrganization,
 } from "@/lib/actions/purchase-orders";
@@ -78,11 +77,6 @@ interface POLineItem {
   quantity: number;
   cost: number;
 }
-
-const STATUS_FLOW: Record<string, string> = {
-  DRAFT: "SENT",
-  SENT: "RECEIVED",
-};
 
 export function PurchaseOrdersClient({
   purchaseOrders: initialPOs,
@@ -169,27 +163,6 @@ export function PurchaseOrdersClient({
     });
   };
 
-  const handleStatusAdvance = (po: PurchaseOrder) => {
-    const nextStatus = STATUS_FLOW[po.status];
-    if (!nextStatus) return;
-
-    setFeedback(null);
-    startTransition(async () => {
-      try {
-        await updatePurchaseOrderStatus(po.id, nextStatus as "SENT" | "RECEIVED");
-        setPurchaseOrders((prev) =>
-          prev.map((p) => (p.id === po.id ? { ...p, status: nextStatus } : p))
-        );
-        const msg = nextStatus === "RECEIVED"
-          ? `PO ${po.poNumber} marked as received. Stock updated.`
-          : `PO ${po.poNumber} marked as sent.`;
-        setFeedback({ type: "success", message: msg });
-      } catch (err) {
-        setFeedback({ type: "error", message: err instanceof Error ? err.message : "Failed to update status." });
-      }
-    });
-  };
-
   const handleDownloadPDF = (po: PurchaseOrder) => {
     Promise.all([
       import("jspdf"),
@@ -226,7 +199,7 @@ export function PurchaseOrdersClient({
         theme: "striped",
         headStyles: { fillColor: [124, 58, 237] },
       });
-      doc.save(`${po.poNumber}.pdf`);
+      doc.save(`PO-${po.poNumber}-${po.supplier.name}.pdf`);
     }).catch(() => setFeedback({ type: "error", message: "Could not load store branding or generate the PDF. Please try again." }));
   };
 
@@ -259,14 +232,16 @@ export function PurchaseOrdersClient({
 
   // Latest price and date each product was bought at (the PO being edited is left out)
   const lastPurchaseByProduct = useMemo(() => {
-    const map = new Map<string, { cost: number; date: Date; poNumber: string; status: string }>();
+    const map = new Map<string, { cost: number; quantity: number; supplierName: string; date: Date; poNumber: string; status: string }>();
     for (const po of purchaseOrders) {
       if (editingPO && po.id === editingPO.id) continue;
       const date = new Date(po.createdAt);
       for (const item of po.items) {
         if (!item.productId) continue;
         const prev = map.get(item.productId);
-        if (!prev || date > prev.date) map.set(item.productId, { cost: item.cost, date, poNumber: po.poNumber, status: po.status });
+        if (!prev || date > prev.date) {
+          map.set(item.productId, { cost: item.cost, quantity: item.quantity, supplierName: po.supplier.name, date, poNumber: po.poNumber, status: po.status });
+        }
       }
     }
     return map;
@@ -318,7 +293,7 @@ export function PurchaseOrdersClient({
         setPurchaseOrders((prev) => prev.map((p) => (p.id === po.id ? updated : p)));
         setCreateOpen(false);
         setEditingPO(null);
-        setFeedback({ type: "success", message: `PO ${po.poNumber} updated.` });
+        setFeedback({ type: "success", message: `PO ${po.poNumber} saved and received. Stock updated.` });
       });
       return;
     }
@@ -375,7 +350,7 @@ export function PurchaseOrdersClient({
       try {
         await generatePurchaseOrder(organizationId, selectedSupplierId, validLines);
         setCreateOpen(false);
-        setFeedback({ type: "success", message: "Purchase order created." });
+        setFeedback({ type: "success", message: "Purchase recorded. Stock updated." });
         window.location.reload();
       } catch (err) {
         setCreateError(err instanceof Error ? err.message : "Failed to create purchase order.");
@@ -542,13 +517,17 @@ export function PurchaseOrdersClient({
                     {/* PO details */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">{po.poNumber}</span>
+                        <span className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">
+                          <span className="font-mono">{po.poNumber}</span>
+                          <span className="mx-1.5 text-zinc-300 dark:text-zinc-600">·</span>
+                          {withUrduMeaning(po.supplier.name, language)}
+                        </span>
                         <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_PILL[po.status] || STATUS_PILL.DRAFT}`}>
                           {po.status}
                         </span>
                       </div>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                        {withUrduMeaning(po.supplier.name, language)} · {formatDate(po.createdAt)} · {po.items.length} item{po.items.length !== 1 ? "s" : ""}
+                        {formatDate(po.createdAt)} · {po.items.length} item{po.items.length !== 1 ? "s" : ""}
                       </p>
                     </div>
 
@@ -562,15 +541,6 @@ export function PurchaseOrdersClient({
                       className="flex w-full items-center justify-end gap-1 shrink-0 md:w-auto"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {canManagePurchaseOrders && STATUS_FLOW[po.status] && (
-                        <button
-                          onClick={() => handleStatusAdvance(po)}
-                          disabled={isPending}
-                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 transition-colors disabled:opacity-40"
-                        >
-                          Mark {STATUS_FLOW[po.status]}
-                        </button>
-                      )}
                       {canManagePurchaseOrders && po.status !== "RECEIVED" && !po.id.startsWith("PEND-") && (
                         <button
                           onClick={() => openEdit(po)}
@@ -660,7 +630,9 @@ export function PurchaseOrdersClient({
           <DialogHeader>
             <DialogTitle>{editingPO ? `Edit ${editingPO.poNumber}` : "Create Purchase Order"}</DialogTitle>
             <DialogDescription>
-              {editingPO ? "Change the supplier, products, quantities or costs, then save." : "Select a supplier and add the products you want to order."}
+              {editingPO
+                ? "Check the supplier, products, quantities and costs. Saving marks this purchase as received and adds the stock."
+                : "Select a supplier and add the products you bought. Stock is added as soon as you save."}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateSubmit} className="space-y-5 pt-2">
@@ -718,7 +690,10 @@ export function PurchaseOrdersClient({
                             className="flex items-center gap-1 text-left text-xs text-amber-700 hover:underline dark:text-amber-400"
                           >
                             <History className="h-3 w-3 shrink-0" />
-                            {language === "ur" ? "آخری خریداری" : "Last purchase"}: <strong>{formatCurrency(last.cost)}</strong> · {formatDate(last.date)}
+                            <span>
+                              {language === "ur" ? "آخری خریداری" : "Last purchase"}: <strong>{formatCurrency(last.cost)}</strong>
+                              {" × "}{last.quantity} · {withUrduMeaning(last.supplierName, language)} · {formatDate(last.date)}
+                            </span>
                           </button>
                         );
                       })()}
@@ -759,7 +734,7 @@ export function PurchaseOrdersClient({
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)} disabled={isPending} className="rounded-xl">Cancel</Button>
               <Button type="submit" disabled={isPending} className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white">
                 {editingPO
-                  ? (isPending ? "Saving…" : "Save Changes")
+                  ? (isPending ? "Saving…" : "Save & Receive Stock")
                   : (isPending ? "Creating…" : isOnline ? "Create Purchase Order" : "Save Offline")}
               </Button>
             </div>

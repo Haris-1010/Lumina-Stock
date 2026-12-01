@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/layout/empty-state";
 import { PageHelp } from "@/components/ui/page-help";
 import { db } from "@/lib/db";
 import { Card, CardContent } from "@/components/ui/card";
-import { ClipboardList, Truck, PackageCheck, FileText, ArrowRight } from "lucide-react";
+import { ClipboardList, PackageCheck, ArrowRight } from "lucide-react";
 
 export default async function PurchaseOrdersPage({
   searchParams,
@@ -61,32 +61,22 @@ export default async function PurchaseOrdersPage({
         </div>
         <PageHelp
           title="Purchase Orders Guide"
-          purpose="A Purchase Order (PO) is a formal request you send to a supplier to restock products. It tracks what you ordered, from whom, at what price, and whether it was received."
+          purpose="A Purchase Order (PO) records the stock you bought from a supplier — what, from whom, how many and at what price. Saving it adds the stock straight away."
           sections={[
             {
-              title: "When to use",
+              title: "How to record a purchase",
               items: [
-                "When a product goes below its reorder point — create a PO to the supplier.",
-                "Track pending and received orders so nothing falls through the cracks.",
-                "POs feed into your cost calculations and invoice matching.",
+                "Click 'Create PO' and select the supplier.",
+                "Add the products, quantities and unit costs you bought.",
+                "Save — stock is added immediately and the PO is marked RECEIVED.",
+                "Each PO gets a short number (001, 002 …) shown with the supplier name.",
               ],
             },
             {
-              title: "How to create a PO",
+              title: "Auto-generated POs",
               items: [
-                "Click 'New Purchase Order', select a supplier.",
-                "Add products and quantities you want to order.",
-                "Set status to DRAFT while negotiating, then CONFIRMED when agreed.",
-                "Mark as RECEIVED when goods arrive — stock is updated automatically.",
-              ],
-            },
-            {
-              title: "PO statuses",
-              items: [
-                "DRAFT — being prepared, not yet sent.",
-                "CONFIRMED — sent to supplier and accepted.",
-                "RECEIVED — goods arrived, stock updated.",
-                "CANCELLED — order was cancelled.",
+                "'Auto-generate' makes DRAFT reorder lists for products at or below their reorder point.",
+                "Open a draft with Edit, adjust it to what actually arrived, then 'Save & Receive Stock'.",
               ],
             },
           ]}
@@ -101,31 +91,21 @@ export default async function PurchaseOrdersPage({
       <Card className="border-emerald-200 bg-emerald-50 dark:border-emerald-900/50 dark:bg-emerald-950/30">
         <CardContent className="py-4">
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-            Purchase order flow
+            Purchase flow
           </p>
           <div className="flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300">
             <span className="flex items-center gap-1.5 rounded-md bg-emerald-100 px-2.5 py-1 font-medium dark:bg-emerald-900/50">
               <ClipboardList className="h-3.5 w-3.5" />
-              Draft PO
-            </span>
-            <ArrowRight className="h-3.5 w-3.5 text-emerald-400" />
-            <span className="flex items-center gap-1.5 rounded-md bg-emerald-100 px-2.5 py-1 font-medium dark:bg-emerald-900/50">
-              <Truck className="h-3.5 w-3.5" />
-              Sent to Supplier
+              Create PO
             </span>
             <ArrowRight className="h-3.5 w-3.5 text-emerald-400" />
             <span className="flex items-center gap-1.5 rounded-md bg-emerald-100 px-2.5 py-1 font-medium dark:bg-emerald-900/50">
               <PackageCheck className="h-3.5 w-3.5" />
-              Mark Received → Stock Updated
-            </span>
-            <ArrowRight className="h-3.5 w-3.5 text-emerald-400" />
-            <span className="flex items-center gap-1.5 rounded-md bg-emerald-100 px-2.5 py-1 font-medium dark:bg-emerald-900/50">
-              <FileText className="h-3.5 w-3.5" />
-              Invoice Generated
+              Stock Updated
             </span>
           </div>
           <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">
-            When you mark a PO as <strong>Received</strong>, stock quantities are automatically updated and a purchase invoice is created.
+            Saving a purchase order adds its quantities to stock straight away.
           </p>
         </CardContent>
       </Card>
