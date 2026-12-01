@@ -219,7 +219,7 @@ function Show-Credentials($c, [string]$url) {
         "Temporary password : $($c.password)",
         '',
         '1. Sign in with the email and temporary password above.',
-        '2. Choose your own password in Settings > Change Password.',
+        '2. Choose your own password: round button top-right > Change Password.',
         '3. Delete this file afterwards.',
         '   Forgotten password: run Reset-AdminPassword.cmd from the kit.'
     ) -join "`r`n"

@@ -8,7 +8,7 @@ INSTALL ON A NEW PC
   4. The owner's email + TEMPORARY password are shown at the end and saved in
      C:\LuminaStockData\FirstLogin.txt (opens in Notepad; only administrators can read it).
   5. The browser opens http://localhost:3000/sign-in. Sign in with that email and password,
-     then choose your own password in Settings > Change Password and delete FirstLogin.txt.
+     then choose your own password (round button top-right > Change Password) and delete FirstLogin.txt.
 
   FORGOTTEN PASSWORD: double-click Reset-AdminPassword.cmd. It gives the store owner a
   NEW temporary password (shown + saved in FirstLogin.txt). Nothing else is changed.
