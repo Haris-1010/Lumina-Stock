@@ -257,3 +257,18 @@ schedules a nightly database backup. Running it again on an installed PC updates
 
 The offline install serves plain `http://` on the local network, so its settings set
 `COOKIE_SECURE=false` (otherwise the browser drops the sign-in cookie on LAN addresses).
+
+### License (offline installs only)
+
+Like HART POS and MediCoreX, an offline install needs a license file made with the
+**HART License Generator** (POSLicenseGenerator repo): choose **Lumina Stock**, paste the
+customer's Installation ID, pick a package, and send them the `lumina-license-*.json` file.
+
+- The installer writes `LICENSE_MODE=offline` and `LICENSE_DIR=C:\ProgramData\LuminaStock` into
+  `lumina.env`. Without a valid license every page redirects to `/license` and the API answers 403.
+  Cloud deployments never set `LICENSE_MODE`, so nothing changes there.
+- Installation ID = SHA-256 of `Lumina Stock|<Windows MachineGuid, lower case>`; shown on the
+  License page and saved in `C:\LuminaStockData\InstallationID.txt` by the installer.
+- Checks (`src/lib/license/offline-license.ts`): RSA-3072 signature (same key as POS/MediCoreX),
+  product `Lumina Stock`, schema 1, this PC's Installation ID, expiry date, clock turned back,
+  and an older license file installed again after a newer one. A warning shows in the last 15 days.

@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { MobileTabBar } from "@/components/layout/mobile-tab-bar";
 import { Header } from "@/components/layout/header";
 import { OfflineBanner } from "@/components/layout/offline-banner";
+import { LicenseExpiryBanner } from "@/components/layout/license-expiry-banner";
 import { AccentApplier } from "@/components/providers/accent-provider";
 import { cn } from "@/lib/utils";
 import type { PagePermissionMap } from "@/lib/permission-definitions";
@@ -22,6 +23,8 @@ interface DashboardShellProps {
   pagePermissions?: PagePermissionMap;
   initialNotifications?: AppNotification[];
   initialUnreadCount?: number;
+  /** Offline installs: days until the license expires, set only in its last 15 days. */
+  licenseDaysLeft?: number | null;
 }
 
 export function DashboardShell({
@@ -35,6 +38,7 @@ export function DashboardShell({
   pagePermissions,
   initialNotifications = [],
   initialUnreadCount = 0,
+  licenseDaysLeft = null,
 }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const pathname = usePathname();
@@ -102,6 +106,7 @@ export function DashboardShell({
               onMenuClick={() => setSidebarOpen(true)}
             />
             <OfflineBanner />
+            {licenseDaysLeft != null && <LicenseExpiryBanner daysLeft={licenseDaysLeft} />}
           </div>
         )}
         <main

@@ -37,6 +37,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "pg_dump failed (exit $LASTEXITCODE)." }
 } finally { Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue }
 
+# License file (C:\ProgramData\LuminaStock), so a restored PC has it too.
+if ($settings['LICENSE_DIR'] -and (Test-Path $settings['LICENSE_DIR'])) {
+    & robocopy $settings['LICENSE_DIR'] (Join-Path $BackupRoot 'License') /MIR /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
+}
+
 Get-ChildItem $BackupRoot -Filter 'lumina-*.dump' |
     Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$KeepDays) -and $_.Name -notlike '*PreUpdate*' } |
     Remove-Item -Force

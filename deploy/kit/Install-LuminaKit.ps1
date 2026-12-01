@@ -33,6 +33,8 @@ $taskName    = 'Lumina Stock'
 $backupTask  = 'Lumina Stock Nightly Backup'
 $dbName      = 'lumina_stock'
 $dbUser      = 'lumina'
+# License file folder (license.json). The website reads it; updates never touch it.
+$licenseDir  = Join-Path $env:ProgramData 'LuminaStock'
 
 function Step([string]$t) { Write-Host "`n== $t" -ForegroundColor Cyan }
 function Done([string]$t) { Write-Host "   $t" -ForegroundColor Green }
@@ -218,9 +220,11 @@ function Show-Credentials($c, [string]$url) {
         "Login email        : $($c.email)",
         "Temporary password : $($c.password)",
         '',
-        '1. Sign in with the email and temporary password above.',
-        '2. Choose your own password: round button top-right > Change Password.',
-        '3. Delete this file afterwards.',
+        '1. License: the License page opens first. Send its Installation ID to your',
+        '   Lumina Stock provider and install the license file you receive.',
+        '2. Sign in with the email and temporary password above.',
+        '3. Choose your own password: round button top-right > Change Password.',
+        '4. Delete this file afterwards.',
         '   Forgotten password: run Reset-AdminPassword.cmd from the kit.'
     ) -join "`r`n"
     Write-Utf8 $firstLoginFile $text
@@ -231,6 +235,16 @@ function Show-Credentials($c, [string]$url) {
     Write-Host "   Password           : $($c.password)" -ForegroundColor Yellow
     Write-Host "   (also saved in $firstLoginFile - delete it after the first sign-in)"
     Start-Process notepad.exe $firstLoginFile
+}
+# Same as the website (src/lib/license/offline-license.ts) and HART POS / MediCoreX:
+# SHA-256 of "Lumina Stock|<Windows MachineGuid in lower case>", as 64 hex characters.
+function Get-InstallationId {
+    $key = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    $guid = $key.OpenSubKey('SOFTWARE\Microsoft\Cryptography').GetValue('MachineGuid')
+    if (-not $guid) { throw 'Windows MachineGuid not found.' }
+    $bytes = [Text.Encoding]::UTF8.GetBytes('Lumina Stock|' + "$guid".Trim().ToLowerInvariant())
+    $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($bytes)
+    -join ($hash | ForEach-Object { $_.ToString('x2') })
 }
 function Get-LanAddresses {
     Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
@@ -339,6 +353,13 @@ if (-not $isUpdate) {
 } else {
     Done 'Database login works.'
 }
+# Offline license check on (also for PCs installed before the kit had it).
+if ($settings['LICENSE_MODE'] -ne 'offline' -or $settings['LICENSE_DIR'] -ne $licenseDir) {
+    $settings['LICENSE_MODE'] = 'offline'
+    $settings['LICENSE_DIR']  = $licenseDir
+    Save-Settings $settings
+}
+New-Item -ItemType Directory -Force -Path $licenseDir | Out-Null
 
 # ---------------------------------------------------------------- 4. backup before update
 if ($isUpdate) {
@@ -436,7 +457,7 @@ New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -Loc
 
 $url = "http://localhost:$port"
 Write-Host "   Waiting for the website on $url ..."
-if (Wait-Website "$url/sign-in") {
+if (Wait-Website "$url/license") {
     Done 'The website is running.'
 } else {
     Write-Warning "The website did not answer yet. See $installRoot\logs\server-error.log"
@@ -456,5 +477,20 @@ Write-Host "   On this PC        : $url"
 foreach ($ip in Get-LanAddresses) { Write-Host "   Other PCs / phones: http://${ip}:$port" }
 if ($credentials) { Show-Credentials $credentials $url }
 elseif ($isUpdate) { Write-Host ' Sign in as before. Forgot the password? Run Reset-AdminPassword.cmd.' }
+Write-Host ''
+if (Test-Path (Join-Path $licenseDir 'license.json')) {
+    Write-Host ' License: installed (the License page shows until when it is valid).'
+} else {
+    try {
+        $installationId = Get-InstallationId
+        $idFile = Join-Path $dataRoot 'InstallationID.txt'
+        Write-Utf8 $idFile ("Lumina Stock - Installation ID of this PC`r`n`r`n$installationId`r`n`r`nSend it to your Lumina Stock provider, then install the license file on $url/license`r`n")
+        Write-Host ' LICENSE NEEDED. Send this Installation ID to your Lumina Stock provider:' -ForegroundColor Yellow
+        Write-Host "   $installationId" -ForegroundColor Yellow
+        Write-Host "   (also in $idFile). Then install the license file on the License page."
+    } catch {
+        Write-Host ' LICENSE NEEDED: the License page shows the Installation ID to send to your provider.' -ForegroundColor Yellow
+    }
+}
 Write-Host '==============================================================' -ForegroundColor Green
-Start-Process "$url/sign-in"
+Start-Process "$url/license"
