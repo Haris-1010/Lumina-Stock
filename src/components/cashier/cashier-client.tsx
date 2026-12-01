@@ -162,6 +162,12 @@ function formatDateTimeStable(value: string) {
   return `${day}/${month}/${year}, ${hours}:${minutes}:${seconds} UTC`;
 }
 
+/** Arrow keys on money fields move to the next whole rupee and drop paisa (629.88 ↑ → 630, ↓ → 629). */
+function stepWholeRupee(value: string | number, key: "ArrowUp" | "ArrowDown") {
+  const current = Number.parseFloat(String(value)) || 0;
+  return Math.max(0, key === "ArrowUp" ? Math.floor(current) + 1 : Math.ceil(current) - 1);
+}
+
 export function CashierClient({
   mode = "pos",
   initialProducts,
@@ -2116,8 +2122,7 @@ export function CashierClient({
                         if (event.key === "ArrowUp" || event.key === "ArrowDown") {
                           // Arrow keys move to the next whole rupee and drop any paisa (629.88 ↑ → 630, not 629.89)
                           event.preventDefault();
-                          const current = Number.parseFloat(costDrafts[activeLine.productId] ?? String(activeLine.costPrice)) || 0;
-                          const next = Math.max(0, event.key === "ArrowUp" ? Math.floor(current) + 1 : Math.ceil(current) - 1);
+                          const next = stepWholeRupee(costDrafts[activeLine.productId] ?? activeLine.costPrice, event.key);
                           setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: String(next) }));
                         }
                         if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
@@ -2202,11 +2207,16 @@ export function CashierClient({
                         <Input
                           type="number"
                           min="0"
-                          step="0.01"
+                          step="1"
                           ref={el => { priceRefs.current[line.productId] = el; }}
                           onFocus={event => event.currentTarget.select()}
                           onKeyDown={event => {
                             if (event.ctrlKey || event.metaKey) return;
+                            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                              event.preventDefault();
+                              updateUnitPrice(line.productId, String(stepWholeRupee(line.unitPrice, event.key)));
+                              return;
+                            }
                             if (event.key === "Tab" || event.key === "Enter") {
                               event.preventDefault();
                               focusField(event.shiftKey ? searchRef.current : quantityRefs.current[line.productId]);
@@ -2319,10 +2329,16 @@ export function CashierClient({
                     <Input
                       type="number"
                       min="0"
-                      step="0.01"
+                      step="1"
                       inputMode="decimal"
                       value={paidNowInput}
                       onChange={(event) => setPaidNowInput(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                          event.preventDefault();
+                          setPaidNowInput(String(stepWholeRupee(paidNowInput === "" ? subtotal : paidNowInput, event.key)));
+                        }
+                      }}
                       onFocus={(event) => event.currentTarget.select()}
                       placeholder={language === "ur" ? `پوری رقم (${subtotal})` : `Full amount (${subtotal})`}
                       className={cn("h-8 text-sm", paidNowInvalid && "border-red-400 focus-visible:ring-red-400")}
