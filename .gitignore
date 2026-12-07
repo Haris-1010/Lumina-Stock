@@ -13,3 +13,6 @@ backups/
 
 # Offline kit: big installers downloaded once (deploy/Make-Kit.ps1)
 deploy/installers/
+
+# Linux kit build (deploy/make-linux-kit.mjs) writes this copy of the schema for a moment
+prisma/schema.linux-kit.prisma

@@ -272,3 +272,38 @@ customer's Installation ID, pick a package, and send them the `lumina-license-*.
 - Checks (`src/lib/license/offline-license.ts`): RSA-3072 signature (same key as POS/MediCoreX),
   product `Lumina Stock`, schema 1, this PC's Installation ID, expiry date, clock turned back,
   and an older license file installed again after a newer one. A warning shows in the last 15 days.
+
+## Offline kit for Linux PCs
+
+Same kit for shop PCs that run Linux (64-bit Intel/AMD with systemd: Ubuntu 20.04+, Mint 20+,
+Debian 11+, Fedora). Built on the development PC, Windows or Linux.
+
+### Make a Linux kit
+
+Double-click **`deploy\Make-Kit-Linux.cmd`** (Windows), or run `node deploy/make-linux-kit.mjs`
+(Linux). It writes `D:\LuminaKit-Linux_<date>_<time>` plus a `.tar.gz` of it (on Linux: in the home
+folder). Options: `--out E:\ --no-tar --clean-npm --port 3000`.
+
+- Builds the standalone server with Prisma engines for `debian-openssl-1.1.x`, `debian-openssl-3.0.x`
+  and `rhel-openssl-3.0.x` (a temporary `prisma/schema.linux-kit.prisma`; the normal client is
+  generated again afterwards). The dev PC's `.env` files are removed from the kit.
+- `tools/` gets the Prisma CLI with the Linux schema engines (`PRISMA_CLI_BINARY_TARGETS`).
+- Downloads once into `deploy/installers/linux/` (git-ignored): `node-<version>-linux-x64.tar.gz`
+  (same version as the dev PC's Node.js) and PostgreSQL 17 as a portable folder
+  (`@embedded-postgres/linux-x64`, pinned in `make-linux-kit.mjs`).
+
+### Install / update (Linux PC)
+
+Unpack the `.tar.gz`, then `sudo bash install.sh` (see the kit's `README.txt`). It installs into
+`/opt/lumina-stock` with data in `/var/lib/lumina-stock`, runs its **own** PostgreSQL on
+`127.0.0.1:5433` (or the next free port) as the system user `lumina`, so a PostgreSQL already on
+the PC is never touched. systemd services `lumina-stock-db` and `lumina-stock`, nightly backup timer
+`lumina-stock-backup` (02:00). Running it again updates (backup first, tables before files).
+`sudo bash reset-admin-password.sh` gives the owner a new password.
+
+- Backups are the stopped database folder plus the license, packed as `.tar.gz` (the portable
+  PostgreSQL has no `pg_dump`); `lumina-restore.sh <file>` puts one back.
+- License: `LICENSE_DIR=/var/lib/lumina-stock/license`; the Installation ID is SHA-256 of
+  `Lumina Stock|<contents of /etc/machine-id>` (same code as Windows, `offline-license.ts`).
+- Without systemd (WSL, containers) it still installs and starts, but does not start with the PC:
+  `sudo /opt/lumina-stock/lumina-services.sh start`.

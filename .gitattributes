@@ -2,3 +2,7 @@
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 deploy/kit/README.txt text eol=crlf
+# Linux kit scripts keep LF line endings, also in a Windows checkout.
+*.sh text eol=lf
+deploy/kit-linux/** text eol=lf
+deploy/Make-Kit-Linux.cmd text eol=crlf
