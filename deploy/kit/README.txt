@@ -23,6 +23,8 @@ INSTALL ON A NEW PC
     - node-v22.x.x-win-x64.zip            (Node.js, Windows 64-bit zip)
   If PostgreSQL is already installed on the PC, the installer uses it and asks for the
   password of its "postgres" user once.
+  If that PostgreSQL already has a database "lumina_stock" made by someone else (e.g. on a
+  development PC), the installer asks: 1 = new empty database (default), 2 = use it, 3 = stop.
 
 UPDATE AN EXISTING PC
   Copy the new kit and double-click Install.cmd again. It:
@@ -62,6 +64,8 @@ WHERE THINGS ARE
   Program          C:\LuminaStock\app          (website)  and  C:\LuminaStock\node (Node.js)
   Settings         C:\LuminaStock\lumina.env   (port, database login, secret key)
   Database         PostgreSQL, database "lumina_stock", user "lumina"
+                   (DB_NAME in lumina.env: "lumina_stock_2" etc. when the PC already had a
+                   database of that name that the installer was told not to use)
   Backups          C:\LuminaStockData\Backups
   License          C:\ProgramData\LuminaStock\license.json (copied into Backups\License every night)
   PostgreSQL admin C:\LuminaStockData\postgres-superuser.json (only if this kit installed PostgreSQL)

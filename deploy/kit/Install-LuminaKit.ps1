@@ -135,6 +135,81 @@ function Set-AppDatabase([string]$superPassword, $s) {
     }
     # PostgreSQL 15+ no longer lets every user create tables in "public".
     $null = Invoke-Sql 'postgres' $superPassword $s['DB_NAME'] "ALTER SCHEMA public OWNER TO `"$($s['DB_USER'])`"" $port
+    # Tables made by someone else (e.g. "postgres" on a development PC) cannot be changed by the
+    # website's user: "permission denied for table ...". Give everything in the database to it.
+    $null = Invoke-Sql 'postgres' $superPassword 'postgres' "ALTER DATABASE `"$($s['DB_NAME'])`" OWNER TO `"$($s['DB_USER'])`"" $port
+    if ($null -eq (Invoke-Sql 'postgres' $superPassword $s['DB_NAME'] ($ownAllSql.Replace('__APP_USER__', $s['DB_USER'])) $port)) {
+        throw "Could not give the tables of database '$($s['DB_NAME'])' to the user '$($s['DB_USER'])'."
+    }
+}
+# Makes the website's user the owner of every table, view, sequence, type and function in "public".
+# A sequence that belongs to a table column follows its table (ALTER SEQUENCE refuses it).
+$ownAllSql = @'
+DO $own$
+DECLARE
+  app text := '__APP_USER__';
+  r record;
+BEGIN
+  FOR r IN
+    SELECT c.relname, c.relkind
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+      AND pg_get_userbyid(c.relowner) <> app
+    ORDER BY c.relkind = 'S'
+  LOOP
+    BEGIN
+      EXECUTE format('ALTER %s public.%I OWNER TO %I',
+        CASE r.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE'
+                       WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END,
+        r.relname, app);
+    EXCEPTION WHEN feature_not_supported OR object_not_in_prerequisite_state THEN NULL;
+    END;
+  END LOOP;
+  FOR r IN
+    SELECT t.typname, t.typtype
+    FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public' AND pg_get_userbyid(t.typowner) <> app
+      AND (t.typtype IN ('e', 'd')
+           OR (t.typtype = 'c' AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.typrelid AND c.relkind = 'c')))
+  LOOP
+    EXECUTE format('ALTER %s public.%I OWNER TO %I', CASE r.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END, r.typname, app);
+  END LOOP;
+  FOR r IN
+    SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS args, p.prokind
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND pg_get_userbyid(p.proowner) <> app
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('ALTER %s public.%I(%s) OWNER TO %I',
+      CASE r.prokind WHEN 'p' THEN 'PROCEDURE' WHEN 'a' THEN 'AGGREGATE' ELSE 'FUNCTION' END, r.proname, r.args, app);
+  END LOOP;
+END
+$own$;
+'@
+# Tables in a database (as "postgres"); $null when it cannot be read.
+function Get-TableCount([string]$superPassword, [string]$database, [string]$port) {
+    Invoke-Sql 'postgres' $superPassword $database "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'" $port
+}
+# First install: which database to use. A database of the same name that this installer did not make
+# (it belongs to another user and has tables) may be someone's development or test data, so ask.
+function Select-AppDatabase([string]$superPassword, [string]$port) {
+    $name = $dbName
+    for ($n = 2; $n -le 20; $n++) {
+        $owner = Invoke-Sql 'postgres' $superPassword 'postgres' "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$name'" $port
+        if (-not $owner -or $owner -eq $dbUser) { return $name }   # new, or made by an earlier Lumina install
+        $tables = Get-TableCount $superPassword $name $port
+        if ($tables -eq '0') { return $name }
+        Write-Host "   PostgreSQL on this PC already has a database '$name' with $tables tables (owner: $owner)." -ForegroundColor Yellow
+        Write-Host '   It was not made by this installer - it may be development or test data.'
+        Write-Host "     1 = use a NEW empty database for Lumina Stock (the existing one is not touched)"
+        Write-Host "     2 = use '$name' with its data (its tables are given to the Lumina Stock website)"
+        Write-Host '     3 = stop the installation'
+        $choice = Ask 'Choice' '1'
+        if ($choice -eq '2') { return $name }
+        if ($choice -ne '1') { Stop-Install 'Installation stopped. Nothing was changed in PostgreSQL.' }
+        $name = "${dbName}_$n"
+    }
+    Stop-Install 'Could not find a free database name.'
 }
 function Test-AppLogin($s) {
     (Invoke-Sql $s['DB_USER'] $s['DB_PASSWORD'] $s['DB_NAME'] 'SELECT 1' $s['DB_PORT']) -eq '1'
@@ -260,7 +335,9 @@ if (-not (Test-Path (Join-Path $kit 'app\server.js'))) { Stop-Install "The kit i
 
 $version = if (Test-Path (Join-Path $kit 'version.txt')) { (Get-Content (Join-Path $kit 'version.txt') -Raw).Trim() } else { '' }
 Write-Host "Lumina Stock offline installer $version" -ForegroundColor White
-$isUpdate = Test-Path $envFile
+# Installed = settings AND the website are there. A first install that stopped half-way (settings written,
+# website not yet copied) is simply run again as a first install.
+$isUpdate = (Test-Path $envFile) -and (Test-Path (Join-Path $installRoot 'app\server.js'))
 New-Item -ItemType Directory -Force -Path $installRoot, $dataRoot | Out-Null
 
 if ($ResetAdminPasswordOnly) {
@@ -325,23 +402,24 @@ Step '3/8 Database'
 if (-not $isUpdate) {
     $superPassword = Get-SuperPassword $superPassword $pgPort
     if (-not $superPassword) { Stop-Install 'Could not sign in to PostgreSQL as "postgres". Nothing was installed.' }
+    $appDb = Select-AppDatabase $superPassword $pgPort
     $dbPassword = New-Password
     $settings = [ordered]@{
         PORT          = $port
         DB_HOST       = 'localhost'
         DB_PORT       = $pgPort
-        DB_NAME       = $dbName
+        DB_NAME       = $appDb
         DB_USER       = $dbUser
         DB_PASSWORD   = $dbPassword
-        DATABASE_URL  = "postgresql://${dbUser}:$dbPassword@localhost:$pgPort/${dbName}?schema=public"
-        DIRECT_URL    = "postgresql://${dbUser}:$dbPassword@localhost:$pgPort/${dbName}?schema=public"
+        DATABASE_URL  = "postgresql://${dbUser}:$dbPassword@localhost:$pgPort/${appDb}?schema=public"
+        DIRECT_URL    = "postgresql://${dbUser}:$dbPassword@localhost:$pgPort/${appDb}?schema=public"
         AUTH_SECRET   = New-Password 48
         COOKIE_SECURE = 'false'
     }
     try { Set-AppDatabase $superPassword $settings } catch { Stop-Install $_.Exception.Message }
     Save-Settings $settings
     if (-not (Test-AppLogin $settings)) { Stop-Install 'The new database user cannot sign in to PostgreSQL (check pg_hba.conf).' }
-    Done "Database '$dbName' ready."
+    Done "Database '$appDb' ready."
 } elseif (-not (Test-AppLogin $settings)) {
     # Breaks when PostgreSQL was re-installed or upgraded. Repair it before the backup.
     Write-Host "   The website cannot sign in to database '$($settings['DB_NAME'])' - repairing it." -ForegroundColor Yellow
