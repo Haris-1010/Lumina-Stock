@@ -385,6 +385,20 @@ export function CashierClient({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- actions are read through keyActionsRef
   }, [mode, shortcuts, toggleExpanded]);
 
+  // Sales History: Alt+P shows / hides profit, F1 lists the keys
+  useEffect(() => {
+    if (mode !== "history") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || document.querySelector('[role="dialog"]')) return;
+      if (matchesCombo(event, shortcuts["cashier.showProfit"])) {
+        event.preventDefault();
+        if (!event.repeat) setShowProfit((v) => !v);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mode, shortcuts]);
+
   useEffect(() => {
     if (mode === "pos" && !isPending && cart.length === 0 && selectedReceiptId) {
       customerSearchRef.current?.focus();
@@ -777,7 +791,10 @@ export function CashierClient({
     [saleHistory, selectedReceiptId]
   );
 
-  const historyGridColumns = isAdmin
+  // Profit on bills stays hidden (a customer may be looking at the screen) until Alt+P
+  const showBillProfit = isAdmin && showProfit;
+
+  const historyGridColumns = showBillProfit
     ? "minmax(150px,1.3fr) minmax(150px,1.4fr) 60px 130px 110px 90px"
     : "minmax(150px,1.3fr) minmax(150px,1.4fr) 60px 130px 90px";
   const receiptGridColumns = [
@@ -787,7 +804,7 @@ export function CashierClient({
     "100px",
     ...(selectedReceipt && selectedReceipt.discountTotal > 0 ? ["60px"] : []),
     "100px",
-    ...(isAdmin ? ["90px"] : []),
+    ...(showBillProfit ? ["90px"] : []),
   ].join(" ");
 
   const selectedTenderedAmount =
@@ -1780,7 +1797,7 @@ export function CashierClient({
               <div className="overflow-x-auto">
                 <div className={selectedReceipt.discountTotal > 0 ? "min-w-[720px]" : "min-w-[640px]"}>
                   <div style={{ gridTemplateColumns: receiptGridColumns }} className="grid px-3 py-2 bg-zinc-50/80 dark:bg-zinc-800/40 border-b border-zinc-100 dark:border-zinc-800">
-                    {["SKU", language === "ur" ? "آئٹم" : "Item", labels.qty, labels.unitPrice, ...(selectedReceipt.discountTotal > 0 ? [labels.discount] : []), labels.subtotal, ...(isAdmin ? [language === "ur" ? "منافع" : "Profit"] : [])].map((h, i) => (
+                    {["SKU", language === "ur" ? "آئٹم" : "Item", labels.qty, labels.unitPrice, ...(selectedReceipt.discountTotal > 0 ? [labels.discount] : []), labels.subtotal, ...(showBillProfit ? [language === "ur" ? "منافع" : "Profit"] : [])].map((h, i) => (
                       <span key={i} className={`text-[11px] font-semibold uppercase tracking-wide text-zinc-400 ${i >= 2 ? "text-right" : ""}`}>{h}</span>
                     ))}
                   </div>
@@ -1800,7 +1817,7 @@ export function CashierClient({
                         </span>
                       )}
                       <span className="text-sm text-right font-semibold text-zinc-900 dark:text-zinc-100">{formatMoney(line.lineTotal)}</span>
-                      {isAdmin && (
+                      {showBillProfit && (
                         <span className={`text-sm text-right font-medium ${(line.profit ?? 0) >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                           {line.profit === undefined ? "—" : formatMoney(line.profit)}
                         </span>
@@ -1846,7 +1863,7 @@ export function CashierClient({
                   <span className="font-semibold text-rose-700 dark:text-rose-400">{formatMoney(selectedReceipt.balanceAmount ?? 0)}</span>
                 </div>
               )}
-              {isAdmin && selectedReceipt.profit !== undefined && (
+              {showBillProfit && selectedReceipt.profit !== undefined && (
                 <div className="flex items-center justify-between border-t border-dashed border-zinc-200 pt-2 dark:border-zinc-700">
                   <span className="flex items-center gap-1.5 text-zinc-600 dark:text-zinc-300"><TrendingUp className="h-3.5 w-3.5 text-emerald-600" />{language === "ur" ? "منافع" : "Profit"}</span>
                   <span className={`font-semibold ${selectedReceipt.profit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>{formatMoney(selectedReceipt.profit)}</span>
@@ -1910,7 +1927,7 @@ export function CashierClient({
             <div className="overflow-x-auto">
               <div className="min-w-[720px]">
                 <div style={{ gridTemplateColumns: historyGridColumns }} className="grid gap-3 px-5 py-2 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/20">
-                  {[language === "ur" ? "کسٹمر / بل" : "Customer / Bill", labels.historyDate, labels.historyItems, language === "ur" ? "خالص رقم" : "Net Total", ...(isAdmin ? [language === "ur" ? "منافع" : "Profit"] : []), ""].map((h, i) => (
+                  {[language === "ur" ? "کسٹمر / بل" : "Customer / Bill", labels.historyDate, labels.historyItems, language === "ur" ? "خالص رقم" : "Net Total", ...(showBillProfit ? [language === "ur" ? "منافع" : "Profit"] : []), ""].map((h, i) => (
                     <span key={i} className={`text-[11px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500 ${i >= 2 ? "text-right" : ""}`}>{h}</span>
                   ))}
                 </div>
@@ -1945,7 +1962,7 @@ export function CashierClient({
                         {(entry.returnedAmount ?? 0) > 0 && <span className="block text-xs font-normal text-amber-600">Returned: {formatMoney(entry.returnedAmount ?? 0)}</span>}
                         {(entry.balanceAmount ?? 0) > 0 && <span className="block text-xs font-medium text-rose-600 dark:text-rose-400">{language === "ur" ? "بقایا" : "Due"}: {formatMoney(entry.balanceAmount ?? 0)}</span>}
                       </span>
-                      {isAdmin && (
+                      {showBillProfit && (
                         <span className={`text-sm text-right font-medium ${(entry.profit ?? 0) >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                           {entry.profit === undefined ? "—" : formatMoney(entry.profit)}
                         </span>
