@@ -296,7 +296,7 @@ export function CashierClient({
 
   // Information the customer should not see on the screen — hidden until the cashier presses its key
   const [showProfit, setShowProfit] = useState(false);
-  const [showInfoRow, setShowInfoRow] = useState(false);
+  const [showCost, setShowCost] = useState(false);
   const [showPrevious, setShowPrevious] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [expanded, toggleExpanded] = useFocusMode();
@@ -389,7 +389,7 @@ export function CashierClient({
       else if (matchesCombo(event, shortcuts["cashier.changeRate"])) run(actions.changeRate);
       else if (matchesCombo(event, shortcuts["cashier.paidNow"])) run(() => focusField(paidNowRef.current));
       else if (matchesCombo(event, shortcuts["cashier.showProfit"])) run(() => setShowProfit((v) => !v));
-      else if (matchesCombo(event, shortcuts["cashier.infoRow"])) run(() => setShowInfoRow((v) => !v));
+      else if (matchesCombo(event, shortcuts["cashier.showCost"])) run(() => setShowCost((v) => !v));
       else if (matchesCombo(event, shortcuts["cashier.showPrevious"])) run(() => setShowPrevious((v) => !v));
     };
     document.addEventListener("keydown", onKey);
@@ -2458,11 +2458,10 @@ export function CashierClient({
             </div>
           )}
 
-          {/* ── Info row of the current line: pack · cost · customer's last sale · stock (hidden until its key) ── */}
-          {showInfoRow && (
+          {/* ── Info row of the current line: pack · cost (hidden until its key) · customer's last sale · stock ── */}
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-zinc-100 px-3 py-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
             <span>Pack: {activeLine ? (activeLine.saleUnit === "KG" ? "KG" : language === "ur" ? "عدد" : "UNIT") : ""}</span>
-            {activeLine && (
+            {activeLine && showCost && (
                 <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت" : "Cost of this item"}>
                   <span>{language === "ur" ? "لاگت:" : "Cost:"}</span>
                   {canEditInventory ? (
@@ -2514,7 +2513,6 @@ export function CashierClient({
             )}
             <span>{language === "ur" ? "دستیاب اسٹاک" : "Stock Available"} ⟶ <span className="font-bold">{activeLineStockLeft ?? ""}</span></span>
           </div>
-          )}
 
           {/* ── Function keys ── */}
           <div className="flex flex-wrap items-center gap-x-1 border-t border-zinc-200 bg-zinc-50 px-1 py-1 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">

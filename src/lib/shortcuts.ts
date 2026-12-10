@@ -17,7 +17,7 @@ export type ShortcutId =
   | "cashier.changeRate"
   | "cashier.paidNow"
   | "cashier.showProfit"
-  | "cashier.infoRow"
+  | "cashier.showCost"
   | "cashier.showPrevious"
   | "cashier.expand"
   | "po.help"
@@ -26,7 +26,6 @@ export type ShortcutId =
   | "po.supplier"
   | "po.removeLine"
   | "po.changeCost"
-  | "po.infoRow"
   | "po.expand";
 
 export interface ShortcutDefinition {
@@ -58,7 +57,7 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "cashier.changeRate", page: SALE_PAGE, label: { en: "Change rate of the selected line", ur: "منتخب لائن کا ریٹ تبدیل کریں" }, defaultCombo: "Alt+C" },
   { id: "cashier.paidNow", page: SALE_PAGE, label: { en: "Go to amount paid now", ur: "ادا شدہ رقم پر جائیں" }, defaultCombo: "Alt+A" },
   { id: "cashier.showProfit", page: SALE_PAGE, label: { en: "Show / hide profit", ur: "منافع دکھائیں / چھپائیں" }, defaultCombo: "Alt+P" },
-  { id: "cashier.infoRow", page: SALE_PAGE, label: { en: "Show / hide info row (pack, cost, customer's last rate & date, stock)", ur: "معلومات کی لائن دکھائیں / چھپائیں (پیک، لاگت، پچھلا ریٹ اور تاریخ، اسٹاک)" }, defaultCombo: "Alt+I" },
+  { id: "cashier.showCost", page: SALE_PAGE, label: { en: "Show / hide cost price (in the Pack row)", ur: "لاگت دکھائیں / چھپائیں (پیک والی لائن میں)" }, defaultCombo: "Alt+I" },
   { id: "cashier.showPrevious", page: SALE_PAGE, label: { en: "Show / hide customer's last rate", ur: "کسٹمر کا پچھلا ریٹ دکھائیں / چھپائیں" }, defaultCombo: "Alt+L" },
 
   { id: "po.help", page: PURCHASE_PAGE, label: { en: "Show all keys (this list)", ur: "تمام کیز دکھائیں" }, defaultCombo: "F1" },
@@ -68,7 +67,6 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "po.supplier", page: PURCHASE_PAGE, label: { en: "Change supplier", ur: "سپلائر تبدیل کریں" }, defaultCombo: "Alt+S" },
   { id: "po.removeLine", page: PURCHASE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
   { id: "po.changeCost", page: PURCHASE_PAGE, label: { en: "Change cost of the selected line", ur: "منتخب لائن کی لاگت تبدیل کریں" }, defaultCombo: "Alt+C" },
-  { id: "po.infoRow", page: PURCHASE_PAGE, label: { en: "Show / hide info row (last purchase rate & date, stock)", ur: "معلومات کی لائن دکھائیں / چھپائیں (پچھلی خریداری کا ریٹ اور تاریخ، اسٹاک)" }, defaultCombo: "Alt+I" },
 ];
 
 export const FIXED_SHORTCUTS: FixedShortcut[] = [

@@ -88,7 +88,6 @@ export function PurchaseEntry({
   const shortcuts = useShortcutBindings();
   const [expanded, toggleExpanded] = useFocusMode();
   const [helpOpen, setHelpOpen] = useState(false);
-  const [showInfoRow, setShowInfoRow] = useState(false);
   // The purchase screen always opens expanded (no side menu). F7 still shows the menu for this visit.
   useEffect(() => { setFocusMode(true); }, []);
   const todayLabel = useSyncExternalStore(noSubscribe, todayDdMmYyyy, () => "");
@@ -243,7 +242,6 @@ export function PurchaseEntry({
       else if (matchesCombo(event, shortcuts["po.supplier"])) run(openSupplierPicker);
       else if (matchesCombo(event, shortcuts["po.removeLine"])) run(actions.removeActive);
       else if (matchesCombo(event, shortcuts["po.changeCost"])) run(actions.changeCost);
-      else if (matchesCombo(event, shortcuts["po.infoRow"])) run(() => setShowInfoRow((v) => !v));
       else if (event.key === "Escape" && !event.defaultPrevented) {
         // Esc in a list closes the list (handled there); otherwise it leaves the purchase screen
         run(() => {
@@ -561,8 +559,7 @@ export function PurchaseEntry({
             </div>
           )}
 
-          {/* ── Info row of the current line (hidden until its key): last purchase · stock ── */}
-          {showInfoRow && (
+          {/* ── Info row of the current line: last purchase · stock ── */}
             <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-zinc-100 px-3 py-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
               <span>
                 {ur ? "پچھلی خریداری:" : "Last bought:"}{" "}
@@ -582,7 +579,6 @@ export function PurchaseEntry({
               </span>
               <span>{ur ? "دستیاب اسٹاک" : "Stock Available"} ⟶ <span className="font-bold">{activeProduct ? activeProduct.currentStock : ""}</span></span>
             </div>
-          )}
 
           {/* ── Function keys ── */}
           <div className="flex flex-wrap items-center gap-x-1 border-t border-zinc-200 bg-zinc-50 px-1 py-1 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">
@@ -590,7 +586,6 @@ export function PurchaseEntry({
               { key: formatCombo(shortcuts["po.help"]), label: ur ? "کیز" : "Help Keys", onClick: () => setHelpOpen(true) },
               { key: "Tab", label: ur ? "پروڈکٹ" : "Products", onClick: openProductPicker },
               { key: formatCombo(shortcuts["po.supplier"]), label: ur ? "سپلائر" : "Supplier", onClick: openSupplierPicker },
-              { key: formatCombo(shortcuts["po.infoRow"]), label: ur ? "معلومات" : "Info", onClick: () => setShowInfoRow((v) => !v) },
               { key: formatCombo(shortcuts["po.expand"]), label: expanded ? (ur ? "مینو" : "Menu") : (ur ? "بڑی اسکرین" : "Expand"), onClick: toggleExpanded },
               { key: "Esc", label: ur ? "واپس" : "Exit", onClick: onCancel },
             ].map((item) => (
