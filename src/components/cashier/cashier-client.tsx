@@ -3,7 +3,7 @@
 import { getCurrentOrganizationBranding } from "@/lib/actions/organization-settings";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { Clock, Keyboard, Maximize2, Minimize2, Pause, Play, Plus, Printer, Search, Trash2, TrendingUp, WifiOff, X } from "lucide-react";
+import { Play, Plus, Printer, Search, Trash2, TrendingUp, WifiOff, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -196,7 +196,6 @@ export function CashierClient({
   canCheckout,
   canEditInventory = false,
   isAdmin = true,
-  title,
   cashierName: propCashierName,
   organizationName: propOrganizationName,
   orgLogoUrl: initialLogoUrl,
@@ -215,6 +214,7 @@ export function CashierClient({
   canEditInventory?: boolean;
   isAdmin?: boolean;
   /** Page title shown at the top-left, with the sale tools at the top-right */
+  /** Not shown any more: the sale screen has its own "Sale Invoice" bar. */
   title?: string;
   cashierName?: string;
   organizationName?: string;
@@ -1652,70 +1652,6 @@ export function CashierClient({
 
   return (
     <div className="space-y-4">
-      {/* ── Title + sale tools (top-right) ─────────────────────────── */}
-      {mode === "pos" && (
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {title ? <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">{title}</h1> : <span />}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setHelpOpen(true)} className="h-8 gap-1.5 rounded-lg text-xs" title={language === "ur" ? "تمام شارٹ کٹ کیز" : "All shortcut keys"}>
-            <Keyboard className="h-3.5 w-3.5" />
-            {language === "ur" ? "کیز" : "Keys"} ({formatCombo(shortcuts["cashier.help"])})
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={toggleExpanded} className="hidden h-8 gap-1.5 rounded-lg text-xs md:inline-flex" title={`${language === "ur" ? "سائیڈ مینو چھپائیں / دکھائیں" : "Hide / show the side menu"} (${formatCombo(shortcuts["cashier.expand"])})`}>
-            {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            {expanded ? (language === "ur" ? "چھوٹا کریں" : "Exit full screen") : (language === "ur" ? "بڑا کریں" : "Expand")}
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={holdCurrentBill} disabled={cart.length === 0 || isPending || !!editingSale} className="h-8 gap-1.5 rounded-lg text-xs" title={`${language === "ur" ? "یہ بل انتظار میں رکھیں" : "Keep this bill aside while the customer decides"} (${formatCombo(shortcuts["cashier.holdBill"])})`}>
-            <Pause className="h-3.5 w-3.5" />
-            {language === "ur" ? "بل ہولڈ کریں" : "Hold bill"} ({formatCombo(shortcuts["cashier.holdBill"])})
-          </Button>
-          <div className="relative">
-            <Button type="button" variant="outline" size="sm" onClick={() => setShowHeldBills((v) => !v)} aria-expanded={showHeldBills} className="h-8 gap-1.5 rounded-lg text-xs">
-              <Clock className="h-3.5 w-3.5" />
-              {language === "ur" ? "ہولڈ بل" : "Held bills"} ({formatCombo(shortcuts["cashier.heldBills"])})
-              {heldBills.length > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{heldBills.length}</span>}
-            </Button>
-            {showHeldBills && (
-              <div className="absolute right-0 top-full z-50 mt-1 w-[min(92vw,360px)] rounded-xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
-                {heldBills.length === 0 ? (
-                  <p className="px-2 py-4 text-center text-sm text-zinc-500">{language === "ur" ? "کوئی ہولڈ بل نہیں۔" : "No bills on hold."}</p>
-                ) : (
-                  <ul className="max-h-80 space-y-1.5 overflow-y-auto">
-                    {heldBills.map((bill) => {
-                      const billTotal = toMoney(bill.cart.reduce((sum, l) => sum + toMoney(l.quantity * l.unitPrice * (1 - l.discountPct / 100)), 0));
-                      const isOpenNow = bill.id === activeHeldBillId;
-                      return (
-                        <li key={bill.id} className="flex items-center gap-2 rounded-lg border border-zinc-200/70 px-2.5 py-2 dark:border-zinc-700/60">
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{bill.customer ? bill.customer.name : (language === "ur" ? "واک اِن کسٹمر" : "Walk-in customer")}</p>
-                            <p className="truncate text-xs text-zinc-500">{bill.cart.length} {language === "ur" ? "آئٹم" : bill.cart.length === 1 ? "item" : "items"} · {formatMoney(billTotal)} · {language === "ur" ? "ہولڈ" : "held"} {formatShortDate(bill.savedAtIso)} {new Date(bill.savedAtIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>
-                          </div>
-                          {isOpenNow ? (
-                            <span className="rounded-lg bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{language === "ur" ? "کھلا ہے" : "Open now"}</span>
-                          ) : (
-                            <Button type="button" size="sm" onClick={() => recallHeldBill(bill.id)} className="h-7 gap-1 rounded-lg bg-emerald-600 px-2 text-xs text-white hover:bg-emerald-700">
-                              <Play className="h-3 w-3" />{language === "ur" ? "کھولیں" : "Open"}
-                            </Button>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-                {heldBills.length > 0 && (
-                  <p className="mt-2 px-1 text-[11px] text-zinc-500">
-                    {language === "ur"
-                      ? "ہولڈ بل سیل مکمل ہونے تک محفوظ رہتے ہیں۔ ڈیلیٹ کرنے کے لیے بل کھولیں۔"
-                      : "Held bills stay saved until the sale is completed. To delete one, open it first."}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-      )}
-
       {/* ── A held bill is open in the cart ─────────────────────────── */}
       {mode === "pos" && activeHeldBillId && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
@@ -2037,9 +1973,47 @@ export function CashierClient({
             <span>Last#: <span className="font-bold">{saleHistory[0]?.orderNumber ?? "—"}</span></span>
             <span className="font-bold tracking-wide">{editingSale ? `${language === "ur" ? "بل میں ترمیم" : "Edit Invoice"} ${editingSale.orderNumber}` : (language === "ur" ? "سیل انوائس" : "Sale Invoice")}</span>
             <span>Date: <span className="rounded bg-white/20 px-1.5 font-semibold">{todayLabel}</span></span>
-            <button type="button" tabIndex={-1} onClick={() => setShowHeldBills((v) => !v)} className="hover:underline" title={language === "ur" ? "میموری میں ہولڈ بل" : "Bills held in memory"}>
-              MEM: {heldBills.length}
-            </button>
+            <div className="relative">
+              <button type="button" tabIndex={-1} onClick={() => setShowHeldBills((v) => !v)} aria-expanded={showHeldBills} className="hover:underline" title={`${language === "ur" ? "میموری میں ہولڈ بل" : "Bills held in memory"} (${formatCombo(shortcuts["cashier.heldBills"])})`}>
+                MEM: {heldBills.length}
+              </button>
+              {showHeldBills && (
+                <div className="absolute right-0 top-full z-50 mt-1 w-[min(92vw,360px)] rounded-xl border border-zinc-200 bg-white p-2 text-zinc-900 shadow-lg dark:text-zinc-100 dark:border-zinc-700 dark:bg-zinc-900">
+                  {heldBills.length === 0 ? (
+                    <p className="px-2 py-4 text-center text-sm text-zinc-500">{language === "ur" ? "کوئی ہولڈ بل نہیں۔" : "No bills on hold."}</p>
+                  ) : (
+                    <ul className="max-h-80 space-y-1.5 overflow-y-auto">
+                      {heldBills.map((bill) => {
+                        const billTotal = toMoney(bill.cart.reduce((sum, l) => sum + toMoney(l.quantity * l.unitPrice * (1 - l.discountPct / 100)), 0));
+                        const isOpenNow = bill.id === activeHeldBillId;
+                        return (
+                          <li key={bill.id} className="flex items-center gap-2 rounded-lg border border-zinc-200/70 px-2.5 py-2 dark:border-zinc-700/60">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{bill.customer ? bill.customer.name : (language === "ur" ? "واک اِن کسٹمر" : "Walk-in customer")}</p>
+                              <p className="truncate text-xs text-zinc-500">{bill.cart.length} {language === "ur" ? "آئٹم" : bill.cart.length === 1 ? "item" : "items"} · {formatMoney(billTotal)} · {language === "ur" ? "ہولڈ" : "held"} {formatShortDate(bill.savedAtIso)} {new Date(bill.savedAtIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>
+                            </div>
+                            {isOpenNow ? (
+                              <span className="rounded-lg bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{language === "ur" ? "کھلا ہے" : "Open now"}</span>
+                            ) : (
+                              <Button type="button" size="sm" onClick={() => recallHeldBill(bill.id)} className="h-7 gap-1 rounded-lg bg-emerald-600 px-2 text-xs text-white hover:bg-emerald-700">
+                                <Play className="h-3 w-3" />{language === "ur" ? "کھولیں" : "Open"}
+                              </Button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {heldBills.length > 0 && (
+                    <p className="mt-2 px-1 text-[11px] text-zinc-500">
+                      {language === "ur"
+                        ? "ہولڈ بل سیل مکمل ہونے تک محفوظ رہتے ہیں۔ ڈیلیٹ کرنے کے لیے بل کھولیں۔"
+                        : "Held bills stay saved until the sale is completed. To delete one, open it first."}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* ── Line being worked on ── */}
