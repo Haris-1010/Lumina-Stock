@@ -2493,7 +2493,6 @@ export function CashierClient({
                   ) : (
                     <span>{formatMoney(activeLine.costPrice)}</span>
                   )}
-                  {activeLine.quantity !== 1 && <span>= {formatMoney(activeLineCost)}</span>}
                 </span>
             )}
             {activeLine && (
