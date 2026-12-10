@@ -9,6 +9,7 @@ import { OfflineBanner } from "@/components/layout/offline-banner";
 import { LicenseExpiryBanner } from "@/components/layout/license-expiry-banner";
 import { AccentApplier } from "@/components/providers/accent-provider";
 import { cn } from "@/lib/utils";
+import { isExpandablePath, useFocusMode } from "@/lib/focus-mode";
 import type { PagePermissionMap } from "@/lib/permission-definitions";
 import type { AppNotification } from "@/lib/actions/notifications";
 
@@ -42,6 +43,9 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const pathname = usePathname();
+  // Sales / Purchase "expand screen" (F7): hide the side menu and the top bar
+  const [focusMode] = useFocusMode();
+  const expanded = focusMode && isExpandablePath(pathname);
 
   const [previousPathname, setPreviousPathname] = useState(pathname);
   if (previousPathname !== pathname) {
@@ -67,7 +71,7 @@ export function DashboardShell({
       <AccentApplier colorAccent={colorAccent} />
 
       {/* ── DESKTOP sidebar — always in flow, hidden on mobile ───────────── */}
-      <div className="hidden md:flex flex-shrink-0 h-full">
+      <div className={cn("hidden flex-shrink-0 h-full", !expanded && "md:flex")}>
         <Sidebar {...sharedSidebarProps} />
       </div>
 
@@ -96,7 +100,7 @@ export function DashboardShell({
 
       {/* ── Main content ──────────────────────────────────────────────────── */}
       <div className="flex flex-1 min-w-0 flex-col overflow-hidden">
-        {pathname !== "/cashier" && (
+        {pathname !== "/cashier" && !expanded && (
           <div className="flex-shrink-0">
             <Header
               userName={userName}
@@ -112,7 +116,7 @@ export function DashboardShell({
         <main
           className={cn(
             "flex-1 overflow-y-auto bg-zinc-50 text-zinc-900 dark:bg-zinc-900/50 dark:text-zinc-100",
-            pathname === "/cashier"
+            pathname === "/cashier" || expanded
               ? "p-3 sm:p-4 pb-20 md:pb-4"
               : "p-4 pb-24 sm:p-6 md:pb-6"
           )}

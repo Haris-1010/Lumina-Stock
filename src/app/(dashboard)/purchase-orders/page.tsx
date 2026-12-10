@@ -6,8 +6,6 @@ import { getCurrentUserWithPermissions } from "@/lib/permissions";
 import { EmptyState } from "@/components/layout/empty-state";
 import { PageHelp } from "@/components/ui/page-help";
 import { db } from "@/lib/db";
-import { Card, CardContent } from "@/components/ui/card";
-import { ClipboardList, PackageCheck, ArrowRight } from "lucide-react";
 
 export default async function PurchaseOrdersPage({
   searchParams,
@@ -87,29 +85,6 @@ export default async function PurchaseOrdersPage({
           ]}
         />
       </div>
-      {/* Workflow banner */}
-      <Card className="border-emerald-200 bg-emerald-50 dark:border-emerald-900/50 dark:bg-emerald-950/30">
-        <CardContent className="py-4">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-            Purchase flow
-          </p>
-          <div className="flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300">
-            <span className="flex items-center gap-1.5 rounded-md bg-emerald-100 px-2.5 py-1 font-medium dark:bg-emerald-900/50">
-              <ClipboardList className="h-3.5 w-3.5" />
-              Create PO
-            </span>
-            <ArrowRight className="h-3.5 w-3.5 text-emerald-400" />
-            <span className="flex items-center gap-1.5 rounded-md bg-emerald-100 px-2.5 py-1 font-medium dark:bg-emerald-900/50">
-              <PackageCheck className="h-3.5 w-3.5" />
-              Stock Updated
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">
-            Saving a purchase order adds its quantities to stock straight away.
-          </p>
-        </CardContent>
-      </Card>
-
       <PurchaseOrdersClient
         purchaseOrders={purchaseOrders}
         organizationId={org.id}

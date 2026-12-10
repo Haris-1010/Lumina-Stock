@@ -27,7 +27,6 @@ const NAV_MAP: Array<{ patterns: string[]; href: string; label: string }> = [
   { patterns: ["sales", "orders"], href: "/sales", label: "Sales" },
   { patterns: ["cashier", "pos", "point of sale", "checkout"], href: "/cashier", label: "Cashier" },
   { patterns: ["customers", "clients", "buyers"], href: "/customers", label: "Customers" },
-  { patterns: ["analytics", "reports", "statistics", "charts"], href: "/analytics", label: "Analytics" },
   { patterns: ["forecasts", "forecast", "predictions"], href: "/forecasts", label: "Forecasts" },
   { patterns: ["invoices", "invoice", "billing"], href: "/invoices", label: "Invoices" },
   { patterns: ["purchase orders", "purchase order", "reorder"], href: "/purchase-orders", label: "Purchase Orders" },

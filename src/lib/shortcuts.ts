@@ -7,7 +7,26 @@ import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "r
  * Changes are kept in this browser (localStorage), so each counter/PC can have its own keys.
  */
 
-export type ShortcutId = "cashier.focusSearch" | "cashier.checkout" | "cashier.holdBill" | "cashier.heldBills";
+export type ShortcutId =
+  | "cashier.help"
+  | "cashier.checkout"
+  | "cashier.holdBill"
+  | "cashier.heldBills"
+  | "cashier.customer"
+  | "cashier.removeLine"
+  | "cashier.changeRate"
+  | "cashier.paidNow"
+  | "cashier.showProfit"
+  | "cashier.showCost"
+  | "cashier.showPrevious"
+  | "cashier.expand"
+  | "po.help"
+  | "po.new"
+  | "po.save"
+  | "po.supplier"
+  | "po.removeLine"
+  | "po.changeCost"
+  | "po.expand";
 
 export interface ShortcutDefinition {
   id: ShortcutId;
@@ -23,31 +42,60 @@ export interface FixedShortcut {
   label: { en: string; ur: string };
 }
 
-const SALE = { en: "Create Sale", ur: "سیل بنائیں" };
+export const SALE_PAGE = { en: "Create Sale", ur: "سیل بنائیں" };
+export const PURCHASE_PAGE = { en: "Purchase (PO)", ur: "خریداری (PO)" };
 const EVERYWHERE = { en: "Everywhere", ur: "ہر جگہ" };
 
 export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
-  { id: "cashier.focusSearch", page: SALE, label: { en: "Go to product search / scan barcode", ur: "پروڈکٹ تلاش / بارکوڈ اسکین" }, defaultCombo: "F2" },
-  { id: "cashier.checkout", page: SALE, label: { en: "Complete the sale (save)", ur: "سیل مکمل کریں (محفوظ کریں)" }, defaultCombo: "Ctrl+Enter" },
-  { id: "cashier.holdBill", page: SALE, label: { en: "Hold the current bill", ur: "موجودہ بل ہولڈ کریں" }, defaultCombo: "Alt+H" },
-  { id: "cashier.heldBills", page: SALE, label: { en: "Open / close held bills list", ur: "ہولڈ بلز کی فہرست کھولیں / بند کریں" }, defaultCombo: "Alt+R" },
+  { id: "cashier.help", page: SALE_PAGE, label: { en: "Show all keys (this list)", ur: "تمام کیز دکھائیں" }, defaultCombo: "F1" },
+  { id: "cashier.holdBill", page: SALE_PAGE, label: { en: "Save bill in memory (hold)", ur: "بل میموری میں محفوظ کریں (ہولڈ)" }, defaultCombo: "F2" },
+  { id: "cashier.heldBills", page: SALE_PAGE, label: { en: "Recall bill from memory (held bills)", ur: "میموری سے بل واپس لائیں (ہولڈ بلز)" }, defaultCombo: "F3" },
+  { id: "cashier.checkout", page: SALE_PAGE, label: { en: "Save bill & print", ur: "بل محفوظ اور پرنٹ کریں" }, defaultCombo: "F4" },
+  { id: "cashier.expand", page: SALE_PAGE, label: { en: "Expand screen (hide / show side menu)", ur: "اسکرین بڑی کریں (سائیڈ مینو چھپائیں / دکھائیں)" }, defaultCombo: "F7" },
+  { id: "cashier.customer", page: SALE_PAGE, label: { en: "Change customer (bill header)", ur: "کسٹمر تبدیل کریں (بل ہیڈر)" }, defaultCombo: "Alt+H" },
+  { id: "cashier.removeLine", page: SALE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
+  { id: "cashier.changeRate", page: SALE_PAGE, label: { en: "Change rate of the selected line", ur: "منتخب لائن کا ریٹ تبدیل کریں" }, defaultCombo: "Alt+C" },
+  { id: "cashier.paidNow", page: SALE_PAGE, label: { en: "Go to amount paid now", ur: "ادا شدہ رقم پر جائیں" }, defaultCombo: "Alt+A" },
+  { id: "cashier.showProfit", page: SALE_PAGE, label: { en: "Show / hide profit", ur: "منافع دکھائیں / چھپائیں" }, defaultCombo: "Alt+P" },
+  { id: "cashier.showCost", page: SALE_PAGE, label: { en: "Show / hide cost price", ur: "لاگت دکھائیں / چھپائیں" }, defaultCombo: "Alt+N" },
+  { id: "cashier.showPrevious", page: SALE_PAGE, label: { en: "Show / hide customer's last rate", ur: "کسٹمر کا پچھلا ریٹ دکھائیں / چھپائیں" }, defaultCombo: "Alt+L" },
+
+  { id: "po.help", page: PURCHASE_PAGE, label: { en: "Show all keys (this list)", ur: "تمام کیز دکھائیں" }, defaultCombo: "F1" },
+  { id: "po.new", page: PURCHASE_PAGE, label: { en: "New purchase", ur: "نئی خریداری" }, defaultCombo: "F2" },
+  { id: "po.save", page: PURCHASE_PAGE, label: { en: "Save purchase (stock is added)", ur: "خریداری محفوظ کریں (اسٹاک شامل)" }, defaultCombo: "F4" },
+  { id: "po.expand", page: PURCHASE_PAGE, label: { en: "Expand screen (hide / show side menu)", ur: "اسکرین بڑی کریں (سائیڈ مینو چھپائیں / دکھائیں)" }, defaultCombo: "F7" },
+  { id: "po.supplier", page: PURCHASE_PAGE, label: { en: "Change supplier", ur: "سپلائر تبدیل کریں" }, defaultCombo: "Alt+S" },
+  { id: "po.removeLine", page: PURCHASE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
+  { id: "po.changeCost", page: PURCHASE_PAGE, label: { en: "Change cost of the selected line", ur: "منتخب لائن کی لاگت تبدیل کریں" }, defaultCombo: "Alt+C" },
 ];
 
 export const FIXED_SHORTCUTS: FixedShortcut[] = [
-  { page: SALE, keys: "Tab + Enter", label: { en: "Go to customer search (hold Tab, press Enter)", ur: "کسٹمر تلاش پر جائیں (Tab دبائے رکھیں، Enter دبائیں)" } },
-  { page: SALE, keys: "Tab", label: { en: "Jump to customer box (when no box is selected)", ur: "کسٹمر باکس پر جائیں (جب کوئی باکس منتخب نہ ہو)" } },
-  { page: SALE, keys: "↑ / ↓", label: { en: "Move through product / customer suggestions", ur: "پروڈکٹ / کسٹمر تجاویز میں اوپر نیچے جائیں" } },
-  { page: SALE, keys: "Enter", label: { en: "Add the highlighted product (or create a new one if nothing matches)", ur: "منتخب پروڈکٹ شامل کریں (یا نئی بنائیں اگر کچھ نہ ملے)" } },
-  { page: SALE, keys: "Tab / Enter", label: { en: "In a cart line: Price → Qty → Discount → back to search", ur: "کارٹ لائن میں: قیمت ← مقدار ← ڈسکاؤنٹ ← واپس تلاش" } },
-  { page: SALE, keys: "Shift + Tab", label: { en: "Go back one box in a cart line", ur: "کارٹ لائن میں ایک باکس پیچھے جائیں" } },
-  { page: SALE, keys: "Esc", label: { en: "Cancel a cost price change", ur: "لاگت کی تبدیلی منسوخ کریں" } },
+  { page: SALE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
+  { page: SALE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / customer list", ur: "پروڈکٹ / کسٹمر لسٹ میں اوپر نیچے" } },
+  { page: SALE_PAGE, keys: "Enter", label: { en: "Add the highlighted product (or create a new one if nothing matches)", ur: "منتخب پروڈکٹ شامل کریں (یا نئی بنائیں اگر کچھ نہ ملے)" } },
+  { page: SALE_PAGE, keys: "Enter", label: { en: "In a cart line: Price → Qty → Discount → done", ur: "کارٹ لائن میں: قیمت ← مقدار ← ڈسکاؤنٹ ← مکمل" } },
+  { page: SALE_PAGE, keys: "Ctrl + Enter", label: { en: "Save bill & print (same as F4)", ur: "بل محفوظ اور پرنٹ (F4 کی طرح)" } },
+  { page: SALE_PAGE, keys: "Esc", label: { en: "Close the list / cancel a cost change", ur: "لسٹ بند کریں / لاگت کی تبدیلی منسوخ" } },
+  { page: PURCHASE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
+  { page: PURCHASE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / supplier list", ur: "پروڈکٹ / سپلائر لسٹ میں اوپر نیچے" } },
+  { page: PURCHASE_PAGE, keys: "Enter", label: { en: "Add the highlighted product · in a line: Cost → Qty → done", ur: "منتخب پروڈکٹ شامل کریں · لائن میں: لاگت ← مقدار ← مکمل" } },
+  { page: PURCHASE_PAGE, keys: "Esc", label: { en: "Close the list / leave the purchase screen", ur: "لسٹ بند کریں / خریداری اسکرین سے باہر" } },
   { page: EVERYWHERE, keys: "Esc", label: { en: "Close the open window / help panel", ur: "کھلی ونڈو / مدد بند کریں" } },
 ];
+
+/** Every key for one page, in the order shown on the F1 help screen. */
+export function shortcutsForPage(page: { en: string }, bindings: Record<ShortcutId, string>) {
+  return [
+    ...EDITABLE_SHORTCUTS.filter((s) => s.page.en === page.en).map((s) => ({ keys: formatCombo(bindings[s.id]), label: s.label })),
+    ...FIXED_SHORTCUTS.filter((s) => s.page.en === page.en).map((s) => ({ keys: s.keys, label: s.label })),
+  ];
+}
 
 /** Keys the browser keeps for itself — they cannot be used as shortcuts. */
 const RESERVED = new Set(["F5", "F11", "F12", "Ctrl+R", "Ctrl+W", "Ctrl+T", "Ctrl+N", "Ctrl+L", "Ctrl+P", "Ctrl+Tab", "Alt+F4", "Alt+D", "Alt+E", "Alt+F", "Ctrl+Shift+I", "Ctrl+Shift+J"]);
 
-const STORAGE_KEY = "lumina.shortcuts.v1";
+// v2: the sale keys were re-mapped to match the old counter software (F2 hold, F3 recall, F4 save …)
+const STORAGE_KEY = "lumina.shortcuts.v2";
 const CHANGE_EVENT = "lumina:shortcuts-changed";
 
 function normalizeKey(key: string): string {
@@ -82,7 +130,9 @@ export function validateCombo(combo: string, id: ShortcutId, bindings: Record<Sh
   const isFunctionKey = /^F([1-9]|1[0-2])$/.test(combo.split("+").pop() ?? "");
   const hasModifier = /^(Ctrl|Alt)\+/.test(combo);
   if (!isFunctionKey && !hasModifier) return "Use an F-key (F1–F12) or hold Ctrl / Alt with a key, so normal typing still works.";
-  const clash = EDITABLE_SHORTCUTS.find((s) => s.id !== id && bindings[s.id] === combo);
+  // The same key may do different jobs on different pages (F4 saves a sale and a purchase)
+  const page = EDITABLE_SHORTCUTS.find((s) => s.id === id)?.page.en;
+  const clash = EDITABLE_SHORTCUTS.find((s) => s.id !== id && s.page.en === page && bindings[s.id] === combo);
   if (clash) return `Already used for "${clash.label.en}".`;
   return null;
 }

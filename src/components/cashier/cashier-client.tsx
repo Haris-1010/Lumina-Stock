@@ -3,7 +3,7 @@
 import { getCurrentOrganizationBranding } from "@/lib/actions/organization-settings";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { ArrowDown, Clock, Coins, Minus, Pause, Play, Plus, Printer, Search, ShoppingCart, Trash2, Sigma, TrendingUp, User, Wallet, WifiOff, X } from "lucide-react";
+import { Clock, Coins, Keyboard, Maximize2, Minimize2, Pause, Play, Plus, Printer, Search, Trash2, Sigma, TrendingUp, User, Wallet, WifiOff, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,16 @@ import {
   generatePendingId,
 } from "@/lib/offline-storage";
 import { useOnlineStatus } from "@/hooks/use-online-status";
-import { formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
+import { SALE_PAGE, formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
+import { useFocusMode } from "@/lib/focus-mode";
+import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ProductFormDialog } from "@/components/inventory/product-form-dialog";
 import { getSupplierOptionsForCurrentOrganization, type ProductFormInput } from "@/lib/actions/inventory";
 
@@ -271,6 +280,17 @@ export function CashierClient({
   const heldBillsKey = `${HELD_BILLS_KEY}:${propOrganizationName ?? "default"}`;
   const [heldBills, setHeldBills] = useState<HeldBill[]>([]);
   const [showHeldBills, setShowHeldBills] = useState(false);
+  // Held bill that is open in the cart right now. It stays saved until the sale is completed
+  // or the cashier deletes it on purpose (two confirmations) — held bills can wait for days.
+  const [activeHeldBillId, setActiveHeldBillId] = useState<string | null>(null);
+  const [deleteHeld, setDeleteHeld] = useState<{ id: string; step: 1 | 2; typed: string } | null>(null);
+
+  // Information the customer should not see on the screen — hidden until the cashier presses its key
+  const [showProfit, setShowProfit] = useState(false);
+  const [showCost, setShowCost] = useState(false);
+  const [showPrevious, setShowPrevious] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [expanded, toggleExpanded] = useFocusMode();
 
   // Add a product that isn't in inventory yet, straight from the product search
   const [addProductOpen, setAddProductOpen] = useState(false);
@@ -287,8 +307,14 @@ export function CashierClient({
   const priceRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const discountRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const checkoutLock = useRef(false);
-  const checkoutRef = useRef<() => void>(() => {});
-  const holdBillRef = useRef<() => void>(() => {});
+  const paidNowRef = useRef<HTMLInputElement>(null);
+  // Latest versions of the keyboard actions, so the key listener never uses stale cart data
+  const keyActionsRef = useRef<{ checkout: () => void; hold: () => void; removeLine: () => void; changeRate: () => void }>({
+    checkout: () => {},
+    hold: () => {},
+    removeLine: () => {},
+    changeRate: () => {},
+  });
   // Keys the user picked on Settings → Keyboard Shortcuts
   const shortcuts = useShortcutBindings();
   const [highlightedProduct, setHighlightedProduct] = useState(0);
@@ -299,7 +325,6 @@ export function CashierClient({
 
   useEffect(() => {
     if (mode !== "pos") return;
-    let firstTab = true;
     let tabHeld = false;
     const onShortcut = (event: KeyboardEvent) => {
       if (event.key === "Tab") tabHeld = true;
@@ -318,30 +343,34 @@ export function CashierClient({
     const onBlur = () => { tabHeld = false; };
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || document.querySelector('[role="dialog"]')) return;
-      if (event.key === "Tab") {
-        if (!event.shiftKey && !(document.activeElement instanceof HTMLInputElement) && !(document.activeElement instanceof HTMLTextAreaElement)) {
-          event.preventDefault();
-          if (customerSearchRef.current) {
-            customerSearchRef.current.focus();
-            customerSearchRef.current.select();
-            return;
-          }
-        }
+      // Tab always opens the product list (it no longer moves between boxes in the cart)
+      if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        openProductPicker();
+        return;
       }
-      if (matchesCombo(event, shortcuts["cashier.checkout"])) {
+      const run = (action: () => void) => {
         event.preventDefault();
-        if (!event.repeat) checkoutRef.current();
-      } else if (matchesCombo(event, shortcuts["cashier.focusSearch"])) {
-        event.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
-      } else if (matchesCombo(event, shortcuts["cashier.holdBill"])) {
-        event.preventDefault();
-        if (!event.repeat) holdBillRef.current();
-      } else if (matchesCombo(event, shortcuts["cashier.heldBills"])) {
-        event.preventDefault();
-        if (!event.repeat) setShowHeldBills((v) => !v);
-      }
+        if (!event.repeat) action();
+      };
+      const actions = keyActionsRef.current;
+      if (matchesCombo(event, shortcuts["cashier.checkout"]) || matchesCombo(event, "Ctrl+Enter")) run(actions.checkout);
+      else if (matchesCombo(event, shortcuts["cashier.help"])) run(() => setHelpOpen(true));
+      else if (matchesCombo(event, shortcuts["cashier.holdBill"])) run(actions.hold);
+      else if (matchesCombo(event, shortcuts["cashier.heldBills"])) run(() => setShowHeldBills((v) => !v));
+      else if (matchesCombo(event, shortcuts["cashier.expand"])) run(toggleExpanded);
+      else if (matchesCombo(event, shortcuts["cashier.customer"])) run(() => {
+        setEditingCustomer(true);
+        setShowCustomerDropdown(true);
+        setHighlightedCustomer(0);
+        requestAnimationFrame(() => focusField(customerSearchRef.current));
+      });
+      else if (matchesCombo(event, shortcuts["cashier.removeLine"])) run(actions.removeLine);
+      else if (matchesCombo(event, shortcuts["cashier.changeRate"])) run(actions.changeRate);
+      else if (matchesCombo(event, shortcuts["cashier.paidNow"])) run(() => focusField(paidNowRef.current));
+      else if (matchesCombo(event, shortcuts["cashier.showProfit"])) run(() => setShowProfit((v) => !v));
+      else if (matchesCombo(event, shortcuts["cashier.showCost"])) run(() => setShowCost((v) => !v));
+      else if (matchesCombo(event, shortcuts["cashier.showPrevious"])) run(() => setShowPrevious((v) => !v));
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("keydown", onShortcut, true);
@@ -353,7 +382,8 @@ export function CashierClient({
       document.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", onBlur);
     };
-  }, [mode, shortcuts]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- actions are read through keyActionsRef
+  }, [mode, shortcuts, toggleExpanded]);
 
   useEffect(() => {
     if (mode === "pos" && !isPending && cart.length === 0 && selectedReceiptId) {
@@ -364,6 +394,15 @@ export function CashierClient({
   function focusField(field: HTMLInputElement | null | undefined) {
     field?.focus();
     field?.select();
+  }
+
+  /** Tab: open the product list. It never opens by itself after a line is finished. */
+  function openProductPicker() {
+    setShowHeldBills(false);
+    setShowCustomerDropdown(false);
+    setEditingCustomer(false);
+    setShowProductDropdown(true);
+    focusField(searchRef.current);
   }
 
   function chooseCustomer(customer: CashierCustomer | null) {
@@ -650,7 +689,7 @@ export function CashierClient({
         )
       : products;
 
-    return list.slice(0, 36);
+    return list.slice(0, 200);
   }, [products, search]);
 
   const filteredCustomers = useMemo(() => {
@@ -714,6 +753,9 @@ export function CashierClient({
   const activeLineProfit = activeLine
     ? toMoney(toMoney(activeLine.quantity * activeLine.unitPrice * (1 - activeLine.discountPct / 100)) - activeLineCost)
     : 0;
+
+  // Product · (Previous) · Price · Qty · Disc · Total · remove
+  const cartGridColumns = ["minmax(180px,1fr)", ...(showPrevious ? ["110px"] : []), "110px", "80px", "90px", "120px", "32px"].join(" ");
 
   const paidNowParsed = paidNowInput.trim() === "" ? null : Number.parseFloat(paidNowInput);
   const paidNowInvalid =
@@ -828,49 +870,6 @@ export function CashierClient({
     setCart((prev) =>
       prev.map((line) =>
         line.productId === product.id ? { ...line, quantity: nextQuantity } : line
-      )
-    );
-  }
-
-  function decrementQuantity(productId: string) {
-    setActiveLineId(productId);
-    clearQuantityDraft(productId);
-    setCart((prev) => {
-      const current = prev.find((line) => line.productId === productId);
-      if (!current) return prev;
-
-      const step = quantityStepForSaleUnit(current.saleUnit);
-      const nextQuantity = normalizeEnteredQuantity(
-        current.saleUnit,
-        current.quantity - step
-      );
-
-      if (nextQuantity <= 0) {
-        return prev.filter((line) => line.productId !== productId);
-      }
-
-      return prev.map((line) =>
-        line.productId === productId ? { ...line, quantity: nextQuantity } : line
-      );
-    });
-  }
-
-  function incrementQuantity(productId: string) {
-    setActiveLineId(productId);
-    const current = cart.find((line) => line.productId === productId);
-    if (!current) return;
-
-    const step = quantityStepForSaleUnit(current.saleUnit);
-    const nextQuantity = normalizeEnteredQuantity(
-      current.saleUnit,
-      current.quantity + step
-    );
-
-    setFeedback(null);
-    clearQuantityDraft(productId);
-    setCart((prev) =>
-      prev.map((line) =>
-        line.productId === productId ? { ...line, quantity: nextQuantity } : line
       )
     );
   }
@@ -990,6 +989,7 @@ export function CashierClient({
     setDueDateInput("");
     setCostDrafts({});
     setActiveLineId(null);
+    setActiveHeldBillId(null);
   }
 
   /** Stop editing a saved bill and go back to a fresh sale. */
@@ -1052,9 +1052,15 @@ export function CashierClient({
     }
   }
 
+  /** Drop one held bill, reading the saved list fresh (safe inside async checkout). */
+  function forgetHeldBill(id: string) {
+    persistHeldBills(readHeldBills(heldBillsKey).filter((b) => b.id !== id));
+  }
+
   function currentBillAsHeld(): HeldBill {
     return {
-      id: generatePendingId("HOLD"),
+      // Holding an opened held bill again updates it instead of making a copy
+      id: activeHeldBillId ?? generatePendingId("HOLD"),
       savedAtIso: new Date().toISOString(),
       customer: selectedCustomer,
       cart: cart.map((line) => {
@@ -1072,25 +1078,30 @@ export function CashierClient({
       return;
     }
     const bill = currentBillAsHeld();
-    persistHeldBills([bill, ...heldBills]);
+    persistHeldBills([bill, ...heldBills.filter((b) => b.id !== bill.id)]);
     resetSaleForm();
     setFeedback({
       type: "success",
       message:
         language === "ur"
           ? `بل ہولڈ ہو گیا (${bill.customer?.name ?? "واک اِن"})۔ "ہولڈ بل" سے واپس کھولیں۔`
-          : `Bill held for ${bill.customer?.name ?? "walk-in customer"}. Open it again from Held bills.`,
+          : `Bill held for ${bill.customer?.name ?? "walk-in customer"}. Open it again from Held bills (${formatCombo(shortcuts["cashier.heldBills"])}).`,
     });
     focusField(customerSearchRef.current ?? searchRef.current);
   }
 
-  /** Bring a held bill back. Whatever is in the cart now is held in its place. */
+  /**
+   * Bring a held bill back into the cart. It stays in the held list until the sale is completed
+   * or it is deleted, so nothing is lost if the page is closed. Whatever is in the cart now is held.
+   */
   function recallHeldBill(id: string) {
     const bill = heldBills.find((b) => b.id === id);
-    if (!bill) return;
+    if (!bill || id === activeHeldBillId) return;
 
-    let remaining = heldBills.filter((b) => b.id !== id);
-    if (cart.length > 0) remaining = [currentBillAsHeld(), ...remaining];
+    if (cart.length > 0) {
+      const current = currentBillAsHeld();
+      persistHeldBills([current, ...heldBills.filter((b) => b.id !== current.id)]);
+    }
 
     const productById = new Map(products.map((p) => [p.id, p]));
     const restored = bill.cart
@@ -1101,8 +1112,9 @@ export function CashierClient({
       });
     const dropped = bill.cart.length - restored.length;
 
-    persistHeldBills(remaining);
     setCart(restored);
+    setActiveHeldBillId(bill.id);
+    setActiveLineId(null);
     setQuantityDraftByProductId({});
     setPaidNowInput("");
     setDueDateInput("");
@@ -1115,11 +1127,19 @@ export function CashierClient({
         ? { type: "error", message: `${dropped} item(s) on this bill are no longer in inventory and were removed.` }
         : { type: "success", message: language === "ur" ? "ہولڈ بل کھل گیا۔" : `Held bill for ${bill.customer?.name ?? "walk-in customer"} opened.` }
     );
-    requestAnimationFrame(() => focusField(searchRef.current));
   }
 
-  function deleteHeldBill(id: string) {
-    persistHeldBills(heldBills.filter((b) => b.id !== id));
+  /** Second confirmation passed: delete the held bill that is open in the cart. */
+  function confirmDeleteHeldBill() {
+    if (!deleteHeld) return;
+    const bill = heldBills.find((b) => b.id === deleteHeld.id);
+    forgetHeldBill(deleteHeld.id);
+    setDeleteHeld(null);
+    resetSaleForm();
+    setFeedback({
+      type: "success",
+      message: language === "ur" ? "ہولڈ بل ڈیلیٹ ہو گیا۔" : `Held bill for ${bill?.customer?.name ?? "walk-in customer"} deleted.`,
+    });
   }
 
   function openAddProduct() {
@@ -1161,19 +1181,22 @@ export function CashierClient({
     if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
+      if (!showProductDropdown) { setShowProductDropdown(true); return; }
       const next = Math.max(0, Math.min(filteredProducts.length - 1, highlightedProduct + (event.key === "ArrowDown" ? 1 : -1)));
       setHighlightedProduct(next);
       setProductKeyboardSelection(true);
       document.getElementById(`product-option-${next}`)?.scrollIntoView({ block: "nearest" });
-    } else if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey && search.trim())) {
+    } else if (event.key === "Enter") {
       event.preventDefault();
+      if (!showProductDropdown) { setShowProductDropdown(true); return; }
       const match = filteredProducts[highlightedProduct];
       if (match) selectProduct(match);
-      else if (event.key === "Enter" && canEditInventory && search.trim()) openAddProduct();
+      else if (canEditInventory && search.trim()) openAddProduct();
     } else if (event.key === "Escape") {
       setSearch("");
       setHighlightedProduct(0);
-    setProductKeyboardSelection(false);
+      setProductKeyboardSelection(false);
+      setShowProductDropdown(false);
     }
   }
 
@@ -1214,6 +1237,7 @@ export function CashierClient({
       focusField(customerSearchRef.current);
       return;
     }
+    const heldBillToClose = activeHeldBillId;
     const checkoutPaidAmount = loanAmount > 0 ? paidNow : null;
     const checkoutDueDate = loanAmount > 0 ? effectiveDueDate : null;
     // Reserve the window during the keyboard/click gesture, before saving asynchronously.
@@ -1300,6 +1324,7 @@ export function CashierClient({
         })
       );
 
+      if (heldBillToClose) forgetHeldBill(heldBillToClose);
       setSaleHistory((prev) => [tempReceipt, ...prev]);
       setSelectedReceiptId(tempReceipt.orderId);
       setHistoryPage(1);
@@ -1357,6 +1382,7 @@ export function CashierClient({
       }
 
       const completedReceipt = result.receipt;
+      if (heldBillToClose) forgetHeldBill(heldBillToClose);
 
       const remainingStockByProduct = new Map<string, number>();
       for (const line of completedReceipt.items) {
@@ -1412,8 +1438,19 @@ export function CashierClient({
     });
   }
 
-  useEffect(() => { checkoutRef.current = handleCheckout; });
-  useEffect(() => { holdBillRef.current = () => { if (cart.length > 0 && !isPending && !editingSale) holdCurrentBill(); }; });
+  useEffect(() => {
+    keyActionsRef.current = {
+      checkout: handleCheckout,
+      hold: () => { if (cart.length > 0 && !isPending && !editingSale) holdCurrentBill(); },
+      removeLine: () => {
+        if (!activeLine || isPending) return;
+        removeFromCart(activeLine.productId);
+        setActiveLineId(null);
+        cartSectionRef.current?.focus();
+      },
+      changeRate: () => { if (activeLine) focusField(priceRefs.current[activeLine.productId]); },
+    };
+  });
 
   async function handlePrintSlip(targetReceipt: CashierSaleReceipt, reservedWindow?: Window) {
     const targetTenderedAmount =
@@ -1579,14 +1616,22 @@ export function CashierClient({
       <div className="flex flex-wrap items-center justify-between gap-2">
         {title ? <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">{title}</h1> : <span />}
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => setHelpOpen(true)} className="h-8 gap-1.5 rounded-lg text-xs" title={language === "ur" ? "تمام شارٹ کٹ کیز" : "All shortcut keys"}>
+            <Keyboard className="h-3.5 w-3.5" />
+            {language === "ur" ? "کیز" : "Keys"} ({formatCombo(shortcuts["cashier.help"])})
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={toggleExpanded} className="hidden h-8 gap-1.5 rounded-lg text-xs md:inline-flex" title={`${language === "ur" ? "سائیڈ مینو چھپائیں / دکھائیں" : "Hide / show the side menu"} (${formatCombo(shortcuts["cashier.expand"])})`}>
+            {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {expanded ? (language === "ur" ? "چھوٹا کریں" : "Exit full screen") : (language === "ur" ? "بڑا کریں" : "Expand")}
+          </Button>
           <Button type="button" variant="outline" size="sm" onClick={holdCurrentBill} disabled={cart.length === 0 || isPending || !!editingSale} className="h-8 gap-1.5 rounded-lg text-xs" title={`${language === "ur" ? "یہ بل انتظار میں رکھیں" : "Keep this bill aside while the customer decides"} (${formatCombo(shortcuts["cashier.holdBill"])})`}>
             <Pause className="h-3.5 w-3.5" />
-            {language === "ur" ? "بل ہولڈ کریں" : "Hold bill"}
+            {language === "ur" ? "بل ہولڈ کریں" : "Hold bill"} ({formatCombo(shortcuts["cashier.holdBill"])})
           </Button>
           <div className="relative">
             <Button type="button" variant="outline" size="sm" onClick={() => setShowHeldBills((v) => !v)} aria-expanded={showHeldBills} className="h-8 gap-1.5 rounded-lg text-xs">
               <Clock className="h-3.5 w-3.5" />
-              {language === "ur" ? "ہولڈ بل" : "Held bills"}
+              {language === "ur" ? "ہولڈ بل" : "Held bills"} ({formatCombo(shortcuts["cashier.heldBills"])})
               {heldBills.length > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{heldBills.length}</span>}
             </Button>
             {showHeldBills && (
@@ -1597,28 +1642,52 @@ export function CashierClient({
                   <ul className="max-h-80 space-y-1.5 overflow-y-auto">
                     {heldBills.map((bill) => {
                       const billTotal = toMoney(bill.cart.reduce((sum, l) => sum + toMoney(l.quantity * l.unitPrice * (1 - l.discountPct / 100)), 0));
+                      const isOpenNow = bill.id === activeHeldBillId;
                       return (
                         <li key={bill.id} className="flex items-center gap-2 rounded-lg border border-zinc-200/70 px-2.5 py-2 dark:border-zinc-700/60">
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{bill.customer ? bill.customer.name : (language === "ur" ? "واک اِن کسٹمر" : "Walk-in customer")}</p>
-                            <p className="truncate text-xs text-zinc-500">{bill.cart.length} {language === "ur" ? "آئٹم" : bill.cart.length === 1 ? "item" : "items"} · {formatMoney(billTotal)} · {language === "ur" ? "ہولڈ" : "held"} {new Date(bill.savedAtIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>
+                            <p className="truncate text-xs text-zinc-500">{bill.cart.length} {language === "ur" ? "آئٹم" : bill.cart.length === 1 ? "item" : "items"} · {formatMoney(billTotal)} · {language === "ur" ? "ہولڈ" : "held"} {formatShortDate(bill.savedAtIso)} {new Date(bill.savedAtIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>
                           </div>
-                          <Button type="button" size="sm" onClick={() => recallHeldBill(bill.id)} className="h-7 gap-1 rounded-lg bg-emerald-600 px-2 text-xs text-white hover:bg-emerald-700">
-                            <Play className="h-3 w-3" />{language === "ur" ? "کھولیں" : "Open"}
-                          </Button>
-                          <button type="button" onClick={() => deleteHeldBill(bill.id)} aria-label="Delete held bill" className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40">
-                            <X className="h-3.5 w-3.5" />
-                          </button>
+                          {isOpenNow ? (
+                            <span className="rounded-lg bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{language === "ur" ? "کھلا ہے" : "Open now"}</span>
+                          ) : (
+                            <Button type="button" size="sm" onClick={() => recallHeldBill(bill.id)} className="h-7 gap-1 rounded-lg bg-emerald-600 px-2 text-xs text-white hover:bg-emerald-700">
+                              <Play className="h-3 w-3" />{language === "ur" ? "کھولیں" : "Open"}
+                            </Button>
+                          )}
                         </li>
                       );
                     })}
                   </ul>
+                )}
+                {heldBills.length > 0 && (
+                  <p className="mt-2 px-1 text-[11px] text-zinc-500">
+                    {language === "ur"
+                      ? "ہولڈ بل سیل مکمل ہونے تک محفوظ رہتے ہیں۔ ڈیلیٹ کرنے کے لیے بل کھولیں۔"
+                      : "Held bills stay saved until the sale is completed. To delete one, open it first."}
+                  </p>
                 )}
               </div>
             )}
           </div>
         </div>
       </div>
+      )}
+
+      {/* ── A held bill is open in the cart ─────────────────────────── */}
+      {mode === "pos" && activeHeldBillId && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+          <span>
+            {language === "ur"
+              ? `ہولڈ بل کھلا ہے — سیل مکمل کریں (${formatCombo(shortcuts["cashier.checkout"])}) یا دوبارہ ہولڈ کریں (${formatCombo(shortcuts["cashier.holdBill"])})۔`
+              : `Held bill is open — complete the sale (${formatCombo(shortcuts["cashier.checkout"])}) or hold it again (${formatCombo(shortcuts["cashier.holdBill"])}).`}
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={() => setDeleteHeld({ id: activeHeldBillId, step: 1, typed: "" })} disabled={isPending} className="h-7 gap-1 rounded-lg border-red-200 text-xs text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400">
+            <Trash2 className="h-3.5 w-3.5" />
+            {language === "ur" ? "ہولڈ بل ڈیلیٹ کریں" : "Delete held bill"}
+          </Button>
+        </div>
       )}
 
       {/* ── Feedback banner ─────────────────────────────────────────── */}
@@ -1979,10 +2048,6 @@ export function CashierClient({
                         setEditingCustomer(false);
                         setShowCustomerDropdown(false);
                         focusField(searchRef.current);
-                      } else if (event.key === "Tab" && !event.shiftKey) {
-                        event.preventDefault();
-                        setShowCustomerDropdown(false);
-                        focusField(searchRef.current);
                       }
                     }}
                     placeholder={labels.customerSearchPlaceholder}
@@ -2050,7 +2115,7 @@ export function CashierClient({
                   aria-activedescendant={filteredProducts[highlightedProduct] ? `product-option-${highlightedProduct}` : undefined}
                   value={search}
                   onChange={(e) => { setSearch(e.target.value); setHighlightedProduct(0); setProductKeyboardSelection(false); setShowProductDropdown(true); }}
-                  onFocus={() => setShowProductDropdown(true)}
+                  onClick={() => setShowProductDropdown(true)}
                   onKeyDown={(event) => {
                     if (event.key === "Tab" && event.shiftKey) {
                       event.preventDefault();
@@ -2067,7 +2132,14 @@ export function CashierClient({
               </div>
             </div>
             {showProductDropdown && (
-            <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-[420px] overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white p-2.5 shadow-lg dark:bg-zinc-900">
+            <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white p-1.5 shadow-lg dark:bg-zinc-900">
+              {filteredProducts.length > 0 && (
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_64px] gap-3 border-b border-zinc-100 px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:border-zinc-800">
+                  <span>{language === "ur" ? "پروڈکٹ" : "Product"}</span>
+                  <span className="text-right">{language === "ur" ? "قیمت" : "Price"}</span>
+                  <span className="text-right">{labels.stock}</span>
+                </div>
+              )}
               {filteredProducts.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 py-5">
                   <p className="text-sm text-zinc-400 dark:text-zinc-500 text-center">{language === "ur" ? "اس تلاش سے کوئی پروڈکٹ نہیں ملی۔" : "No products matched this search."}</p>
@@ -2083,28 +2155,31 @@ export function CashierClient({
                   )}
                 </div>
               ) : (
-                <div id="product-results" role="listbox" aria-label="Products" className="space-y-1.5 max-h-[395px] overflow-y-auto pr-1.5 custom-scrollbar [scrollbar-gutter:stable]">
+                <div id="product-results" role="listbox" aria-label="Products" className="max-h-[440px] overflow-y-auto pr-1 custom-scrollbar [scrollbar-gutter:stable]">
                   {filteredProducts.map((product, index) => {
                     const isOut = product.currentStock <= 0;
+                    const isHighlighted = productKeyboardSelection && index === highlightedProduct;
                     return (
-                      <div key={product.id} id={`product-option-${index}`} role="option" aria-selected={index === highlightedProduct} className={`${productKeyboardSelection && index === highlightedProduct ? "ring-1 ring-zinc-400 dark:ring-zinc-500 " : ""}flex items-center justify-between gap-3 rounded-xl border px-3 py-2 transition-colors ${isOut ? "border-red-100 dark:border-red-900/40 bg-white dark:bg-zinc-900/60 hover:border-emerald-200 dark:hover:border-emerald-800/50" : "border-zinc-200/70 dark:border-zinc-700/60 bg-white dark:bg-zinc-900/60 hover:border-emerald-200 dark:hover:border-emerald-800/50 hover:bg-emerald-50/30 dark:hover:bg-emerald-950/10"}`}>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{withUrduMeaning(product.name, language)}</p>
-                          <p className="truncate text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                            <span className="font-mono">{product.sku}</span> · {withUrduMeaning(product.category, language)}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          <div className="text-right">
-                            <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">{formatMoney(product.sellingPrice)}</p>
-                            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${isOut ? "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300" : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"}`}>
-                              {labels.stock}: {product.currentStock}
-                            </span>
-                          </div>
-                          <button type="button" onClick={() => selectProduct(product)} className="rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">
-                            {labels.add}
-                          </button>
-                        </div>
+                      <div
+                        key={product.id}
+                        id={`product-option-${index}`}
+                        role="option"
+                        aria-selected={index === highlightedProduct}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => selectProduct(product)}
+                        className={cn(
+                          "grid cursor-pointer grid-cols-[minmax(0,1fr)_auto_64px] items-center gap-3 rounded-md px-2 py-1 text-sm",
+                          isHighlighted ? "bg-emerald-100 dark:bg-emerald-900/40" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        )}
+                      >
+                        <p className="truncate">
+                          <span className="font-semibold text-zinc-900 dark:text-zinc-100">{withUrduMeaning(product.name, language)}</span>
+                          <span className="ml-2 text-xs text-zinc-500 dark:text-zinc-400"><span className="font-mono">{product.sku}</span> · {withUrduMeaning(product.category, language)}</span>
+                        </p>
+                        <span className="text-right font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{formatMoney(product.sellingPrice)}</span>
+                        <span className={cn("text-right text-xs font-semibold tabular-nums", isOut ? "text-red-600 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400")} title={labels.stock}>
+                          {product.currentStock}
+                        </span>
                       </div>
                     );
                   })}
@@ -2116,16 +2191,16 @@ export function CashierClient({
         </div>
 
         {/* ── Full-width Sale Cart ──────────────────────────────────── */}
-        <div ref={cartSectionRef} className="scroll-mt-20 rounded-2xl border border-zinc-200/60 dark:border-zinc-700/60 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm shadow-sm overflow-hidden">
+        <div ref={cartSectionRef} tabIndex={-1} className="scroll-mt-20 outline-none rounded-2xl border border-zinc-200/60 dark:border-zinc-700/60 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm shadow-sm overflow-hidden">
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-800/40">
             <span className="flex items-center gap-2">
               <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{labels.cartTitle}</span>
               {cart.length > 0 && <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/40 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">{cart.length}</span>}
             </span>
-            {activeLine && (
+            {activeLine && (showCost || showProfit) && (
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
                 <span className="max-w-[160px] truncate text-zinc-500 dark:text-zinc-400" title={activeLine.name}>{withUrduMeaning(activeLine.name, language)}</span>
-                <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت" : "Cost of this item"}>
+                {showCost && <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت" : "Cost of this item"}>
                   <Coins className="h-3.5 w-3.5 text-amber-600" aria-label={language === "ur" ? "لاگت" : "Cost"} />
                   {canEditInventory ? (
                     <Input
@@ -2156,7 +2231,8 @@ export function CashierClient({
                     <span className="text-zinc-600 dark:text-zinc-300">{formatMoney(activeLine.costPrice)}</span>
                   )}
                   {activeLine.quantity !== 1 && <span className="text-zinc-500 dark:text-zinc-400">= {formatMoney(activeLineCost)}</span>}
-                </span>
+                </span>}
+                {showProfit && <>
                 <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کا منافع" : "Profit on this item"}>
                   <TrendingUp className="h-3.5 w-3.5 text-emerald-600" aria-label={language === "ur" ? "منافع" : "Profit"} />
                   <span className={cn("font-semibold", activeLineProfit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>{activeLineProfit >= 0 ? "+" : ""}{formatMoney(activeLineProfit)}</span>
@@ -2165,6 +2241,7 @@ export function CashierClient({
                   <Sigma className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-label={labels.estimatedProfit} />
                   <span className={cn("font-bold", estimatedProfit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>{estimatedProfit >= 0 ? "+" : ""}{formatMoney(estimatedProfit)}</span>
                 </span>
+                </>}
               </div>
             )}
           </div>
@@ -2173,10 +2250,10 @@ export function CashierClient({
               <p className="rounded-xl border border-zinc-100 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/30 p-4 text-sm text-zinc-500 dark:text-zinc-400 text-center">{labels.cartEmpty}</p>
             ) : (
               <div className="max-h-[calc(100vh-280px)] lg:max-h-[calc(100dvh-280px)] min-h-[120px] overflow-x-auto overflow-y-auto pr-1.5 custom-scrollbar">
-                <div className="min-w-[880px] space-y-1.5">
-                  <div className="grid grid-cols-[minmax(180px,1fr)_110px_110px_170px_105px_110px_36px] items-center gap-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                <div className="min-w-[640px] space-y-1">
+                  <div style={{ gridTemplateColumns: cartGridColumns }} className="grid items-center gap-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
                     <span>Product</span>
-                    <span className="text-center">Previous</span>
+                    {showPrevious && <span className="text-center">Previous</span>}
                     <span className="text-center">Price</span>
                     <span className="text-center">Qty</span>
                     <span className="text-center">Disc</span>
@@ -2193,8 +2270,9 @@ export function CashierClient({
                       key={line.productId}
                       onFocusCapture={() => setActiveLineId(line.productId)}
                       onPointerDown={() => setActiveLineId(line.productId)}
+                      style={{ gridTemplateColumns: cartGridColumns }}
                       className={cn(
-                        "grid grid-cols-[minmax(180px,1fr)_110px_110px_170px_105px_110px_36px] items-center gap-2 rounded-xl border bg-zinc-50/60 dark:bg-zinc-800/30 p-2.5",
+                        "grid items-center gap-2 rounded-lg border bg-zinc-50/60 dark:bg-zinc-800/30 px-2 py-1.5",
                         activeLine?.productId === line.productId ? "border-emerald-300 dark:border-emerald-800" : "border-zinc-200/70 dark:border-zinc-700/60"
                       )}
                     >
@@ -2204,7 +2282,7 @@ export function CashierClient({
                           </p>
                       </div>
 
-                      {selectedCustomer && line.productId in previousPrices ? (
+                      {!showPrevious ? null : selectedCustomer && line.productId in previousPrices ? (
                         <button
                           type="button"
                           tabIndex={-1}
@@ -2236,9 +2314,9 @@ export function CashierClient({
                               updateUnitPrice(line.productId, String(stepWholeRupee(line.unitPrice, event.key)));
                               return;
                             }
-                            if (event.key === "Tab" || event.key === "Enter") {
+                            if (event.key === "Enter") {
                               event.preventDefault();
-                              focusField(event.shiftKey ? searchRef.current : quantityRefs.current[line.productId]);
+                              focusField(quantityRefs.current[line.productId]);
                             }
                           }}
                           value={line.unitPrice}
@@ -2249,10 +2327,7 @@ export function CashierClient({
                         />
                       </div>
 
-                      <div className="flex items-center justify-center gap-1">
-                        <Button type="button" variant="outline" size="icon" className="h-8 w-8" onMouseDown={(event) => event.preventDefault()} onClick={() => decrementQuantity(line.productId)} aria-label="Decrease quantity">
-                          <Minus className="h-3.5 w-3.5" />
-                        </Button>
+                      <div className="flex items-center justify-center">
                         <Input
                           type="text"
                           ref={el => { quantityRefs.current[line.productId] = el; }}
@@ -2268,17 +2343,14 @@ export function CashierClient({
                               stepQuantityWithArrow(line.productId, event.key === "ArrowUp" ? 1 : -1);
                               return;
                             }
-                            if (event.key === "Tab" || event.key === "Enter") {
+                            if (event.key === "Enter") {
                               event.preventDefault();
-                              focusField(event.shiftKey ? priceRefs.current[line.productId] : discountRefs.current[line.productId]);
+                              focusField(discountRefs.current[line.productId]);
                             }
                           }}
-                          className="h-8 w-12 px-1 text-center text-sm"
+                          className="h-8 w-full px-1 text-center text-sm"
                           aria-label={labels.qty}
                         />
-                        <Button type="button" variant="outline" size="icon" className="h-8 w-8" onMouseDown={(event) => event.preventDefault()} onClick={() => incrementQuantity(line.productId)} aria-label="Increase quantity">
-                          <Plus className="h-3.5 w-3.5" />
-                        </Button>
                       </div>
 
                       <Input
@@ -2290,9 +2362,10 @@ export function CashierClient({
                         onFocus={event => event.currentTarget.select()}
                         onKeyDown={(event) => {
                           if (event.ctrlKey || event.metaKey) return;
-                          if (event.key === "Tab" || event.key === "Enter") {
+                          if (event.key === "Enter") {
+                            // Line finished. The product list does not open by itself — press Tab for it.
                             event.preventDefault();
-                            focusField(event.shiftKey ? quantityRefs.current[line.productId] : searchRef.current);
+                            cartSectionRef.current?.focus();
                           }
                         }}
                         value={line.discountPct > 0 ? line.discountPct : ""}
@@ -2351,6 +2424,7 @@ export function CashierClient({
                   <label className="space-y-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
                     <span className="flex items-center gap-1.5"><Wallet className="h-3.5 w-3.5" />{language === "ur" ? "ابھی ادا کیے" : "Paid now"}</span>
                     <Input
+                      ref={paidNowRef}
                       type="number"
                       min="0"
                       step="1"
@@ -2416,6 +2490,56 @@ export function CashierClient({
           </div>
         </div>
       </fieldset>
+      <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} page={SALE_PAGE} />
+
+      {/* ── Delete a held bill: two confirmations ───────────────────── */}
+      <Dialog open={!!deleteHeld} onOpenChange={(open) => { if (!open) setDeleteHeld(null); }}>
+        <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>{language === "ur" ? "ہولڈ بل ڈیلیٹ کریں؟" : "Delete this held bill?"}</DialogTitle>
+            <DialogDescription>
+              {deleteHeld?.step === 1
+                ? (language === "ur"
+                    ? `${selectedCustomer?.name ?? "واک اِن"} کا بل (${cart.length} آئٹم، ${formatMoney(subtotal)}) ہمیشہ کے لیے ہٹ جائے گا۔`
+                    : `The bill for ${selectedCustomer?.name ?? "walk-in customer"} (${cart.length} item${cart.length === 1 ? "" : "s"}, ${formatMoney(subtotal)}) will be removed for good.`)
+                : (language === "ur"
+                    ? "یہ واپس نہیں ہو سکتا۔ تصدیق کے لیے DELETE لکھیں۔"
+                    : "This cannot be undone. Type DELETE to confirm.")}
+            </DialogDescription>
+          </DialogHeader>
+          {deleteHeld?.step === 2 && (
+            <Input
+              autoFocus
+              value={deleteHeld.typed}
+              onChange={(event) => setDeleteHeld((prev) => (prev ? { ...prev, typed: event.target.value } : prev))}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && deleteHeld.typed.trim().toUpperCase() === "DELETE") {
+                  event.preventDefault();
+                  confirmDeleteHeldBill();
+                }
+              }}
+              placeholder="DELETE"
+              className="h-9"
+              aria-label="Type DELETE to confirm"
+            />
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setDeleteHeld(null)} className="rounded-xl">
+              {language === "ur" ? "منسوخ" : "Keep bill"}
+            </Button>
+            {deleteHeld?.step === 1 ? (
+              <Button variant="destructive" onClick={() => setDeleteHeld((prev) => (prev ? { ...prev, step: 2 } : prev))} className="rounded-xl">
+                {language === "ur" ? "ہاں، آگے" : "Yes, continue"}
+              </Button>
+            ) : (
+              <Button variant="destructive" onClick={confirmDeleteHeldBill} disabled={deleteHeld?.typed.trim().toUpperCase() !== "DELETE"} className="rounded-xl">
+                {language === "ur" ? "ڈیلیٹ کریں" : "Delete held bill"}
+              </Button>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {canEditInventory && (
         <ProductFormDialog
           open={addProductOpen}
