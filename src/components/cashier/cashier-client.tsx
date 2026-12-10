@@ -318,6 +318,12 @@ export function CashierClient({
     { type: "success" | "error"; message: string } | null
   >(editError ? { type: "error", message: editError } : null);
   const [isPending, startTransition] = useTransition();
+  // Messages hide by themselves (errors stay a little longer); clicking one hides it now
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(null), feedback.type === "error" ? 6000 : 3000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
   const searchRef = useRef<HTMLInputElement>(null);
   const quantityRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const priceRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -1526,28 +1532,18 @@ export function CashierClient({
 
   return (
     <div className="space-y-4">
-      {/* ── A held bill is open in the cart ─────────────────────────── */}
-      {mode === "pos" && activeHeldBillId && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
-          <span>
-            {language === "ur"
-              ? `ہولڈ بل کھلا ہے — سیل مکمل کریں (${formatCombo(shortcuts["cashier.checkout"])}) یا دوبارہ ہولڈ کریں (${formatCombo(shortcuts["cashier.holdBill"])})۔`
-              : `Held bill is open — complete the sale (${formatCombo(shortcuts["cashier.checkout"])}) or hold it again (${formatCombo(shortcuts["cashier.holdBill"])}).`}
-          </span>
-          <Button type="button" variant="outline" size="sm" onClick={() => setDeleteHeld({ id: activeHeldBillId, step: 1, typed: "" })} disabled={isPending} className="h-7 gap-1 rounded-lg border-red-200 text-xs text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400">
-            <Trash2 className="h-3.5 w-3.5" />
-            {language === "ur" ? "ہولڈ بل ڈیلیٹ کریں" : "Delete held bill"}
-          </Button>
-        </div>
-      )}
-
-      {/* ── Feedback banner ─────────────────────────────────────────── */}
+      {/* ── Messages: a small toast on top of the screen that goes away by itself, so it takes no room ── */}
       {feedback && (
-        <div className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium ${
-          feedback.type === "error"
-            ? "border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
-            : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
-        }`}>
+        <div
+          role={feedback.type === "error" ? "alert" : "status"}
+          onClick={() => setFeedback(null)}
+          className={cn(
+            "fixed left-1/2 top-3 z-[60] max-w-[min(92vw,640px)] -translate-x-1/2 cursor-pointer rounded-xl border px-4 py-2 text-sm font-medium shadow-lg",
+            feedback.type === "error"
+              ? "border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950 dark:text-red-300"
+              : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950 dark:text-emerald-300"
+          )}
+        >
           {feedback.message}
         </div>
       )}
@@ -2410,6 +2406,19 @@ export function CashierClient({
                 <span className="font-bold">{item.key}</span>-{item.label}
               </button>
             ))}
+            {/* A held bill is open: it can be deleted from here (two confirmations) */}
+            {activeHeldBillId && (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setDeleteHeld({ id: activeHeldBillId, step: 1, typed: "" })}
+                disabled={isPending}
+                className="flex items-center gap-1 rounded px-2 py-0.5 text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/40"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {language === "ur" ? "ہولڈ بل ڈیلیٹ" : "Delete held bill"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => keyActionsRef.current.checkout()}
