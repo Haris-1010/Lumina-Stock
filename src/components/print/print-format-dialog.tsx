@@ -18,9 +18,9 @@ type Step = "save" | "print" | "printer" | "header";
 /**
  * Saving (mode "save"), one question at a time:
  *   1. Save this bill?  Yes / No      2. Print it?  Yes / No (No = save without printing)
- *   3. Which printer?   Thermal / A4  4. Store name on top?  Yes / No → saved and printed
+ *   3. Which printer?   T Thermal / L Laser  4. Store name on top?  Yes / No → saved and printed
  * Reprinting (mode "print") starts at step 3.
- * Everything works with the buttons; keys too: Y / N, 1 / 2, Enter = highlighted button, Esc = cancel.
+ * Everything works with the buttons; keys too: Y / N, T / L, arrows, Enter = highlighted button, Esc = cancel.
  * `onDone` runs inside the last click / key press, so it may open the print window.
  */
 export function PrintFormatDialog({
@@ -78,8 +78,8 @@ function Steps({ onDone, onClose, ur, mode, title }: { onDone: (print: PrintChoi
   } else if (step === "printer") {
     question = ur ? "کون سا پرنٹر؟" : "Which printer?";
     options = [
-      { key: "1", label: ur ? "تھرمل (80 ملی میٹر)" : "Thermal (80 mm)", hint: ur ? "رسید پرنٹر" : "Receipt printer", primary: format === "thermal", run: () => { setFormat("thermal"); setStep("header"); } },
-      { key: "2", label: "A4", hint: ur ? "عام پرنٹر، پورا صفحہ" : "Normal printer, full page", primary: format === "a4", run: () => { setFormat("a4"); setStep("header"); } },
+      { key: "T", label: ur ? "تھرمل" : "Thermal", hint: ur ? "رسید پرنٹر (80 ملی میٹر)" : "Receipt printer (80 mm)", primary: format === "thermal", run: () => { setFormat("thermal"); setStep("header"); } },
+      { key: "L", label: ur ? "لیزر" : "Laser", hint: ur ? "عام پرنٹر، پورا صفحہ" : "Normal printer, full page", primary: format === "a4", run: () => { setFormat("a4"); setStep("header"); } },
     ];
   } else {
     question = ur ? "اسٹور کا نام اوپر لگانا ہے؟" : "Put the store name on top?";
@@ -103,7 +103,7 @@ function Steps({ onDone, onClose, ur, mode, title }: { onDone: (print: PrintChoi
           return;
         }
         const k = event.key.toUpperCase();
-        const match = options.find((o) => o.key === k || (k === "T" && o.key === "1") || (k === "A" && o.key === "2"));
+        const match = options.find((o) => o.key === k);
         if (match) { event.preventDefault(); match.run(); }
       }}
     >

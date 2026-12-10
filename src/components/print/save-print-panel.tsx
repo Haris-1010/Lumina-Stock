@@ -14,13 +14,13 @@ import { cn } from "@/lib/utils";
 type Step = "save" | "print" | "printer" | "title";
 
 /** Printer letters typed in the T/L box */
-const PRINTER_LETTERS: Record<string, PrintFormat> = { T: "thermal", L: "a4", A: "a4" };
+const PRINTER_LETTERS: Record<string, PrintFormat> = { T: "thermal", L: "a4" };
 
 /**
  * Save / print questions shown in small boxes at the bottom of the bill (like the old counter
  * software), one after another:
  *   Save this invoice? yes / no  →  Print this invoice? yes / no (no = save only)
- *   →  T/L  [T]  (T Thermal 80 mm · L Laser / A4)  →  Print title? [Y]  (store name on top)
+ *   →  T/L  [T]  (T Thermal · L Laser)  →  Print title? [Y]  (store name on top)
  * Buttons and keys both work: Y / N, ← → ↑ ↓ to move / switch, type the letter, Enter, Esc cancels.
  * `onDone` runs inside the last key press / click, so it may open the print window.
  */
@@ -57,9 +57,9 @@ export function SavePrintPanel({
 
   function confirmPrinter() {
     const format = PRINTER_LETTERS[printer.trim().toUpperCase()];
-    if (!format) { setError(ur ? "T (تھرمل) یا L (لیزر / A4) لکھیں" : "Type T (Thermal) or L (Laser / A4)"); return; }
+    if (!format) { setError(ur ? "T (تھرمل) یا L (لیزر) لکھیں" : "Type T (Thermal) or L (Laser)"); return; }
     setError(null);
-    setPrinter(printer.trim().toUpperCase() === "A" ? "L" : printer.trim().toUpperCase());
+    setPrinter(printer.trim().toUpperCase());
     setStep("title");
   }
 
@@ -103,7 +103,7 @@ export function SavePrintPanel({
         {reached("printer") && (
           <>
             <label className={cn(box, "flex items-center justify-between gap-2")}>
-              <span title={ur ? "T تھرمل (80 ملی میٹر) · L لیزر / A4" : "T Thermal (80 mm) · L Laser / A4"}>T/L {ur ? "(پرنٹر)" : "(printer)"}</span>
+              <span title={ur ? "T تھرمل · L لیزر" : "T Thermal · L Laser"}>T/L {ur ? "(پرنٹر)" : "(printer)"}</span>
               <input
                 autoFocus={step === "printer"}
                 maxLength={1}
@@ -135,7 +135,7 @@ export function SavePrintPanel({
               {step === "printer" ? (
                 <>
                   <button type="button" onClick={() => { setPrinter("T"); setStep("title"); }} className={cn(yesNo(printer === "T"), "flex-1 text-xs")}>T · {ur ? "تھرمل" : "Thermal"}</button>
-                  <button type="button" onClick={() => { setPrinter("L"); setStep("title"); }} className={cn(yesNo(printer === "L"), "flex-1 text-xs")}>L · {ur ? "لیزر / A4" : "Laser / A4"}</button>
+                  <button type="button" onClick={() => { setPrinter("L"); setStep("title"); }} className={cn(yesNo(printer === "L"), "flex-1 text-xs")}>L · {ur ? "لیزر" : "Laser"}</button>
                 </>
               ) : (
                 <>
