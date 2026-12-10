@@ -213,7 +213,6 @@ export function CashierClient({
   /** May change cost prices and add new products from the sales screen */
   canEditInventory?: boolean;
   isAdmin?: boolean;
-  /** Page title shown at the top-left, with the sale tools at the top-right */
   /** Not shown any more: the sale screen has its own "Sale Invoice" bar. */
   title?: string;
   cashierName?: string;
