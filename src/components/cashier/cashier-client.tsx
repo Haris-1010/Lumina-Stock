@@ -83,6 +83,8 @@ interface HeldBill {
   cart: CartLine[];
 }
 
+/** Bill parked while F6 → purchase is open; reopened on return to the sale screen */
+const SALE_RESUME_KEY = "lumina.sale.resume";
 const HELD_BILLS_KEY = "lumina-held-bills:v1";
 
 function readHeldBills(key: string): HeldBill[] {
@@ -331,7 +333,8 @@ export function CashierClient({
   const checkoutLock = useRef(false);
   const paidNowRef = useRef<HTMLInputElement>(null);
   // Latest versions of the keyboard actions, so the key listener never uses stale cart data
-  const keyActionsRef = useRef<{ checkout: () => void; hold: () => void; removeLine: () => void; changeRate: () => void }>({
+  const keyActionsRef = useRef<{ checkout: () => void; hold: () => void; removeLine: () => void; changeRate: () => void; purchase: () => void }>({
+    purchase: () => {},
     checkout: () => {},
     hold: () => {},
     removeLine: () => {},
@@ -381,6 +384,7 @@ export function CashierClient({
       else if (matchesCombo(event, shortcuts["cashier.holdBill"])) run(actions.hold);
       else if (matchesCombo(event, shortcuts["cashier.heldBills"])) run(() => setShowHeldBills((v) => !v));
       else if (matchesCombo(event, shortcuts["cashier.expand"])) run(toggleExpanded);
+      else if (matchesCombo(event, shortcuts["cashier.purchase"])) run(actions.purchase);
       else if (matchesCombo(event, shortcuts["cashier.customer"])) run(() => {
         setEditingCustomer(true);
         setShowCustomerDropdown(true);
@@ -1090,6 +1094,46 @@ export function CashierClient({
     }
   }
 
+  /**
+   * F6: open a new purchase. The bill on screen is kept (as a held bill) and comes back
+   * when Esc or saving the purchase returns to this screen.
+   */
+  function goToPurchase() {
+    if (editingSale) {
+      setFeedback({ type: "error", message: language === "ur" ? "پہلے یہ ترمیم محفوظ کریں یا چھوڑیں۔" : "Save or leave this edit first." });
+      return;
+    }
+    if (cart.length > 0) {
+      const bill = currentBillAsHeld();
+      persistHeldBills([bill, ...heldBills.filter((b) => b.id !== bill.id)]);
+      try {
+        sessionStorage.setItem(SALE_RESUME_KEY, JSON.stringify({ id: bill.id, wasHeld: !!activeHeldBillId }));
+      } catch { /* The bill is still in Held bills (F3). */ }
+    }
+    router.push("/purchase-orders?from=sale");
+  }
+
+  // Back from the purchase screen: open the bill that was on screen before F6
+  const resumeChecked = useRef(false);
+  useEffect(() => {
+    if (resumeChecked.current || mode !== "pos") return;
+    let saved: { id: string; wasHeld: boolean } | null = null;
+    try { saved = JSON.parse(sessionStorage.getItem(SALE_RESUME_KEY) ?? "null"); } catch { /* none */ }
+    if (!saved) { resumeChecked.current = true; return; }
+    // Wait until the held bills have been read from this browser
+    if (!heldBills.some((b) => b.id === saved.id)) return;
+    resumeChecked.current = true;
+    sessionStorage.removeItem(SALE_RESUME_KEY);
+    recallHeldBill(saved.id);
+    if (!saved.wasHeld) {
+      // It was only parked for the trip, not held by the user
+      forgetHeldBill(saved.id);
+      setActiveHeldBillId(null);
+    }
+    setFeedback(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs until the parked bill is back, then never again
+  }, [mode, heldBills]);
+
   /** Drop one held bill, reading the saved list fresh (safe inside async checkout). */
   function forgetHeldBill(id: string) {
     persistHeldBills(readHeldBills(heldBillsKey).filter((b) => b.id !== id));
@@ -1501,6 +1545,7 @@ export function CashierClient({
         cartSectionRef.current?.focus();
       },
       changeRate: () => { if (activeLine) focusField(priceRefs.current[activeLine.productId]); },
+      purchase: () => { if (!isPending) goToPurchase(); },
     };
   });
 
@@ -2400,6 +2445,7 @@ export function CashierClient({
               { key: "Tab", label: language === "ur" ? "پروڈکٹ" : "Products", onClick: openProductPicker },
               { key: formatCombo(shortcuts["cashier.holdBill"]), label: language === "ur" ? "ہولڈ" : "Hold", onClick: holdCurrentBill, disabled: cart.length === 0 || !!editingSale },
               { key: formatCombo(shortcuts["cashier.heldBills"]), label: language === "ur" ? "میموری" : "Recall", onClick: () => setShowHeldBills((v) => !v) },
+              { key: formatCombo(shortcuts["cashier.purchase"]), label: language === "ur" ? "خریداری" : "Purchase", onClick: goToPurchase, disabled: !!editingSale },
               { key: formatCombo(shortcuts["cashier.expand"]), label: expanded ? (language === "ur" ? "مینو" : "Menu") : (language === "ur" ? "بڑی اسکرین" : "Expand"), onClick: toggleExpanded },
             ].map((item) => (
               <button key={item.key + item.label} type="button" tabIndex={-1} onClick={item.onClick} disabled={item.disabled} className="rounded px-2 py-0.5 hover:bg-zinc-200 disabled:opacity-50 dark:hover:bg-zinc-700">

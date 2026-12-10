@@ -66,13 +66,31 @@ export async function getPurchaseOrders(organizationId: string) {
   });
 }
 
-/** Check the supplier and products belong to the store and drop empty lines. */
-async function validatePOInput(organizationId: string, supplierId: string, items: POLine[]) {
+/** Name of the supplier used when a purchase is saved without one (like the walk-in customer on Sales) */
+const WALK_IN_SUPPLIER_NAME = "Walk-in Supplier";
+
+/** No supplier chosen: use this shop's walk-in supplier, made the first time it is needed. */
+async function walkInSupplierId(organizationId: string) {
+  const existing = await db.supplier.findFirst({
+    where: { organizationId, name: WALK_IN_SUPPLIER_NAME, deletedAt: null },
+    select: { id: true },
+  });
+  if (existing) return existing.id;
+  const created = await db.supplier.create({
+    data: { organizationId, name: WALK_IN_SUPPLIER_NAME },
+    select: { id: true },
+  });
+  return created.id;
+}
+
+/** Check the supplier and products belong to the store and drop empty lines. No supplier = walk-in supplier. */
+async function validatePOInput(organizationId: string, requestedSupplierId: string, items: POLine[]) {
   const lines = items
     .filter((item) => item.productId && Number.isFinite(item.quantity) && item.quantity > 0 && Number.isFinite(item.cost) && item.cost >= 0)
     .map((item) => ({ ...item, quantity: Math.round(item.quantity) }))
     .filter((item) => item.quantity > 0);
   if (lines.length === 0) return { error: "Add at least one line item with a product and quantity." } as const;
+  const supplierId = requestedSupplierId || (await walkInSupplierId(organizationId));
 
   const [supplier, productCount] = await Promise.all([
     db.supplier.findFirst({ where: { id: supplierId, organizationId, deletedAt: null }, select: { id: true } }),
@@ -82,7 +100,7 @@ async function validatePOInput(organizationId: string, supplierId: string, items
   ]);
   if (!supplier) return { error: "Supplier not found." } as const;
   if (productCount !== new Set(lines.map((l) => l.productId)).size) return { error: "One or more products were not found." } as const;
-  return { lines } as const;
+  return { lines, supplierId } as const;
 }
 
 /** Record a purchase: saved as RECEIVED and its stock is added straight away. */
@@ -99,7 +117,7 @@ export async function generatePurchaseOrder(
   const checked = await validatePOInput(organizationId, supplierId, items);
   if ("error" in checked) throw new Error(checked.error);
 
-  return createPurchaseOrderRecord(organizationId, supplierId, checked.lines, { receive: true });
+  return createPurchaseOrderRecord(organizationId, checked.supplierId, checked.lines, { receive: true });
 }
 
 export async function autoGeneratePOs(organizationId: string) {
@@ -140,6 +158,7 @@ export async function updatePurchaseOrderForCurrentOrganization(
   const checked = await validatePOInput(organizationId, supplierId, items);
   if ("error" in checked) return { error: checked.error };
   const lines = checked.lines;
+  const resolvedSupplierId = checked.supplierId;
   const totalCost = lines.reduce((sum, item) => sum + item.quantity * item.cost, 0);
 
   try {
@@ -147,7 +166,7 @@ export async function updatePurchaseOrderForCurrentOrganization(
       // Only a PO that is still not received may change (guards against a double save)
       const locked = await tx.purchaseOrder.updateMany({
         where: { id: poId, organizationId, deletedAt: null, status: { not: "RECEIVED" } },
-        data: { supplierId, totalCost, status: "RECEIVED" },
+        data: { supplierId: resolvedSupplierId, totalCost, status: "RECEIVED" },
       });
       if (locked.count === 0) throw new Error("This purchase order was already received.");
 

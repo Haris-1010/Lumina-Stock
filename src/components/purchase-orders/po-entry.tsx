@@ -12,6 +12,9 @@ import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { PURCHASE_PAGE, formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
 import { setFocusMode, useFocusMode } from "@/lib/focus-mode";
 
+/** Shown when a purchase has no supplier; the server saves it under this name */
+const WALK_IN_SUPPLIER = "Walk-in Supplier";
+
 /** Compact boxes on the counter-style screen (same look as the Sale Invoice). */
 const BOX =
   "h-7 rounded-md bg-white px-1.5 py-0 text-sm shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-zinc-900 dark:focus-visible:ring-emerald-500";
@@ -128,7 +131,11 @@ export function PurchaseEntry({
 
   const filteredSuppliers = useMemo(() => {
     const q = supplierSearch.trim().toLowerCase();
-    return (q ? suppliers.filter((s) => s.name.toLowerCase().includes(q)) : suppliers).slice(0, 50);
+    const named = suppliers.filter((s) => s.name !== WALK_IN_SUPPLIER);
+    const list = (q ? named.filter((s) => s.name.toLowerCase().includes(q)) : named).slice(0, 50);
+    // Like the walk-in customer on Sales: a purchase can be saved without a supplier
+    const walkIn = { id: "", name: WALK_IN_SUPPLIER };
+    return !q || WALK_IN_SUPPLIER.toLowerCase().includes(q) ? [walkIn, ...list] : list;
   }, [suppliers, supplierSearch]);
 
   const filteredProducts = useMemo(() => {
@@ -154,7 +161,7 @@ export function PurchaseEntry({
 
   function openProductPicker() {
     setShowSupplierList(false);
-    if (supplierId) setEditingSupplier(false);
+    setEditingSupplier(false);
     setShowProductList(true);
     focusField(searchRef.current);
   }
@@ -221,7 +228,7 @@ export function PurchaseEntry({
   useEffect(() => {
     actionsRef.current = {
       // F4: save & print — first asks store name on top, Thermal or A4
-      save: () => { if (!isPending && visibleLines.length > 0 && supplierId) setAskPrint(true); else onSave(); },
+      save: () => { if (!isPending && visibleLines.length > 0) setAskPrint(true); else onSave(); },
       cancel: onCancel,
       removeActive: () => { if (activeLine && !isPending) removeLine(activeLine.productId); },
       changeCost: () => { if (activeLine) focusField(costRefs.current[activeLine.productId]); },
@@ -305,14 +312,14 @@ export function PurchaseEntry({
           <div className="grid gap-x-4 gap-y-1 px-3 py-1.5 md:grid-cols-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="shrink-0">{ur ? "سپلائر:" : "Supplier:"}</span>
-              {supplier && !editingSupplier ? (
+              {!editingSupplier ? (
                 <button
                   type="button"
                   onClick={openSupplierPicker}
                   className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
                   title={formatCombo(shortcuts["po.supplier"])}
                 >
-                  <span className="min-w-0 truncate font-bold uppercase">{withUrduMeaning(supplier.name, language)}</span>
+                  <span className="min-w-0 truncate font-bold uppercase">{supplier ? withUrduMeaning(supplier.name, language) : ur ? "واک اِن سپلائر" : WALK_IN_SUPPLIER}</span>
                   <span className="shrink-0 text-xs text-zinc-500">{formatCombo(shortcuts["po.supplier"])} {ur ? "تبدیل" : "change"}</span>
                 </button>
               ) : (
@@ -340,7 +347,7 @@ export function PurchaseEntry({
                         event.preventDefault();
                         const match = filteredSuppliers[highlightedSupplier];
                         if (match) chooseSupplier(match.id);
-                      } else if (event.key === "Escape" && supplierId) {
+                      } else if (event.key === "Escape") {
                         event.preventDefault();
                         setEditingSupplier(false);
                         setShowSupplierList(false);
@@ -355,7 +362,7 @@ export function PurchaseEntry({
                         <p className="px-2 py-3 text-center text-zinc-500">{ur ? "کوئی سپلائر نہیں ملا" : "No suppliers found"}</p>
                       ) : filteredSuppliers.map((s, index) => (
                         <div
-                          key={s.id}
+                          key={s.id || "walk-in"}
                           id={`po-supplier-${index}`}
                           role="option"
                           aria-selected={index === highlightedSupplier}
@@ -613,7 +620,7 @@ export function PurchaseEntry({
             <button
               type="button"
               onClick={() => setAskPrint(true)}
-              disabled={isPending || visibleLines.length === 0 || !supplierId}
+              disabled={isPending || visibleLines.length === 0}
               className="ml-auto rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               {formatCombo(shortcuts["po.save"])}-{saveLabel}

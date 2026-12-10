@@ -10,9 +10,9 @@ import { db } from "@/lib/db";
 export default async function PurchaseOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ supplier?: string }>;
+  searchParams: Promise<{ supplier?: string; from?: string }>;
 }) {
-  const { supplier: initialSupplierFilter } = await searchParams;
+  const { supplier: initialSupplierFilter, from } = await searchParams;
   const t = await getServerTranslator();
 
   let org;
@@ -93,6 +93,7 @@ export default async function PurchaseOrdersPage({
         suppliers={suppliers}
         products={products}
         initialSupplierFilter={initialSupplierFilter ?? "all"}
+        fromSale={from === "sale"}
       />
     </div>
   );

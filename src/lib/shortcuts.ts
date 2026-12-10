@@ -20,6 +20,7 @@ export type ShortcutId =
   | "cashier.showCost"
   | "cashier.showPrevious"
   | "cashier.expand"
+  | "cashier.purchase"
   | "po.help"
   | "po.new"
   | "po.save"
@@ -52,6 +53,7 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "cashier.heldBills", page: SALE_PAGE, label: { en: "Recall bill from memory (held bills)", ur: "میموری سے بل واپس لائیں (ہولڈ بلز)" }, defaultCombo: "F3" },
   { id: "cashier.checkout", page: SALE_PAGE, label: { en: "Save bill & print (asks store name, Thermal or A4)", ur: "بل محفوظ اور پرنٹ (اسٹور کا نام، تھرمل یا A4 پوچھے گا)" }, defaultCombo: "F4" },
   { id: "cashier.expand", page: SALE_PAGE, label: { en: "Expand screen (hide / show side menu)", ur: "اسکرین بڑی کریں (سائیڈ مینو چھپائیں / دکھائیں)" }, defaultCombo: "F7" },
+  { id: "cashier.purchase", page: SALE_PAGE, label: { en: "Go to Purchase (Esc comes back to this bill)", ur: "خریداری پر جائیں (Esc سے اسی بل پر واپس)" }, defaultCombo: "F6" },
   { id: "cashier.customer", page: SALE_PAGE, label: { en: "Change customer (bill header)", ur: "کسٹمر تبدیل کریں (بل ہیڈر)" }, defaultCombo: "Alt+H" },
   { id: "cashier.removeLine", page: SALE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
   { id: "cashier.changeRate", page: SALE_PAGE, label: { en: "Change rate of the selected line", ur: "منتخب لائن کا ریٹ تبدیل کریں" }, defaultCombo: "Alt+C" },

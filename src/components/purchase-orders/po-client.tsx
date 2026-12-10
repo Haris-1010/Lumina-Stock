@@ -3,6 +3,7 @@
 import { getCurrentOrganizationBranding } from "@/lib/actions/organization-settings";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { FileText, Zap, Download, Printer, Search, Plus, Trash2, ChevronDown, ChevronRight, Filter, Truck, Pencil, Keyboard, ClipboardList, PackageCheck, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,6 +92,7 @@ export function PurchaseOrdersClient({
   suppliers,
   products,
   initialSupplierFilter = "all",
+  fromSale = false,
 }: {
   purchaseOrders: PurchaseOrder[];
   organizationId: string;
@@ -98,6 +100,8 @@ export function PurchaseOrdersClient({
   suppliers: Supplier[];
   products: ProductOption[];
   initialSupplierFilter?: string;
+  /** Opened with F6 from the sale screen: start on a new purchase, and Esc / save go back to the sale */
+  fromSale?: boolean;
 }) {
   const { t, language } = useI18n();
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(initialPOs);
@@ -111,7 +115,8 @@ export function PurchaseOrdersClient({
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   // Create PO dialog
-  const [createOpen, setCreateOpen] = useState(false);
+  const router = useRouter();
+  const [createOpen, setCreateOpen] = useState(fromSale && canManagePurchaseOrders);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>("");
   const [lineItems, setLineItems] = useState<POLineItem[]>([{ productId: "", quantity: 1, cost: 0 }]);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -265,6 +270,7 @@ export function PurchaseOrdersClient({
   }, [purchaseOrders, editingPO]);
 
   function closeEntry() {
+    if (fromSale) { router.push("/cashier"); return; }
     setCreateOpen(false);
     setEditingPO(null);
     setCreateError(null);
@@ -275,7 +281,6 @@ export function PurchaseOrdersClient({
     if (isPending) return;
     setCreateError(null);
 
-    if (!selectedSupplierId) { setCreateError("Please select a supplier."); return; }
     const validLines = lineItems.filter((l) => l.productId && l.quantity > 0 && l.cost >= 0);
     if (validLines.length === 0) { setCreateError("Add at least one line item with a product and quantity."); return; }
     if (editingPO && !isOnline) {
@@ -330,7 +335,7 @@ export function PurchaseOrdersClient({
         status: "DRAFT",
         totalCost,
         createdAt: new Date(),
-        supplier: { name: supplier?.name ?? "—" },
+        supplier: { name: supplier?.name ?? "Walk-in Supplier" },
         items: validLines.map((l) => {
           const prod = products.find((p) => p.id === l.productId);
           return {
@@ -365,7 +370,8 @@ export function PurchaseOrdersClient({
         setFeedback({ type: "success", message: "Purchase recorded. Stock updated." });
         // Print first: reloading this page would stop the print window being filled
         if (print) await printPurchase(created as unknown as PrintablePurchase, print.format, print.showHeader, printWindow);
-        window.location.reload();
+        if (fromSale) router.push("/cashier");
+        else window.location.reload();
       } catch (err) {
         printWindow?.close();
         setCreateError(err instanceof Error ? err.message : "Failed to create purchase order.");
@@ -381,11 +387,11 @@ export function PurchaseOrdersClient({
       const run = (action: () => void) => { event.preventDefault(); if (!event.repeat) action(); };
       if (matchesCombo(event, shortcuts["po.help"])) run(() => setHelpOpen(true));
       else if (matchesCombo(event, shortcuts["po.expand"])) run(toggleExpanded);
-      else if (matchesCombo(event, shortcuts["po.new"]) && canManagePurchaseOrders && suppliers.length > 0) run(openCreate);
+      else if (matchesCombo(event, shortcuts["po.new"]) && canManagePurchaseOrders) run(openCreate);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [createOpen, shortcuts, toggleExpanded, canManagePurchaseOrders, suppliers.length]);
+  }, [createOpen, shortcuts, toggleExpanded, canManagePurchaseOrders]);
 
   const STATUS_PILL: Record<string, string> = {
     DRAFT:    "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
@@ -507,7 +513,6 @@ export function PurchaseOrdersClient({
             <Button
               variant="outline"
               onClick={openCreate}
-              disabled={suppliers.length === 0}
               className="rounded-xl h-9 text-sm gap-1.5 border-zinc-200 dark:border-zinc-700"
             >
               <Plus className="h-4 w-4" />
