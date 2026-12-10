@@ -184,6 +184,22 @@ export function PurchaseEntry({
     setTimeout(() => focusField(costRefs.current[product.id]), 30);
   }
 
+  /** ↑ / ↓ in a line: same box on the line above / below. Below the last line is the new empty line. */
+  function moveToLine(productId: string, direction: -1 | 1, refs: React.RefObject<Record<string, HTMLInputElement | null>>) {
+    const index = visibleLines.findIndex((l) => l.productId === productId);
+    const target = visibleLines[index + direction];
+    if (target) {
+      setActiveProductId(target.productId);
+      focusField(refs.current[target.productId]);
+      refs.current[target.productId]?.scrollIntoView({ block: "nearest" });
+    } else if (direction === 1) {
+      setActiveProductId(null);
+      setShowProductList(false);
+      focusField(searchRef.current);
+      searchRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }
+
   function updateLine(productId: string, patch: Partial<PurchaseEntryLine>) {
     onLinesChange((prev) => prev.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
   }
@@ -388,6 +404,7 @@ export function PurchaseEntry({
                         onFocus={(e) => e.currentTarget.select()}
                         onChange={(e) => updateLine(line.productId, { cost: Math.max(0, parseFloat(e.target.value) || 0) })}
                         onKeyDown={(e) => {
+                          if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); moveToLine(line.productId, e.key === "ArrowUp" ? -1 : 1, costRefs); return; }
                           if (e.key === "Enter") { e.preventDefault(); focusField(qtyRefs.current[line.productId]); }
                         }}
                         className={cn(BOX, "text-right")}
@@ -402,6 +419,7 @@ export function PurchaseEntry({
                         onFocus={(e) => e.currentTarget.select()}
                         onChange={(e) => updateLine(line.productId, { quantity: Math.max(1, parseInt(e.target.value, 10) || 1) })}
                         onKeyDown={(e) => {
+                          if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); moveToLine(line.productId, e.key === "ArrowUp" ? -1 : 1, qtyRefs); return; }
                           // Line finished: go to the new empty line below for the next product
                           if (e.key === "Enter") {
                             e.preventDefault();
@@ -449,7 +467,15 @@ export function PurchaseEntry({
                       if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
                       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                         event.preventDefault();
-                        if (!showProductList) { setShowProductList(true); return; }
+                        // List closed: ↑ goes up to the last line, ↓ stays here
+                        if (!showProductList) {
+                          const last = visibleLines[visibleLines.length - 1];
+                          if (event.key === "ArrowUp" && last) {
+                            setActiveProductId(last.productId);
+                            focusField(costRefs.current[last.productId]);
+                          }
+                          return;
+                        }
                         const next = Math.max(0, Math.min(filteredProducts.length - 1, highlightedProduct + (event.key === "ArrowDown" ? 1 : -1)));
                         setHighlightedProduct(next);
                         setKeyboardSelection(true);

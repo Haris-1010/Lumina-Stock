@@ -73,13 +73,13 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
 
 export const FIXED_SHORTCUTS: FixedShortcut[] = [
   { page: SALE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
-  { page: SALE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / customer list", ur: "پروڈکٹ / کسٹمر لسٹ میں اوپر نیچے" } },
+  { page: SALE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / customer list · in the bill: line above / below", ur: "پروڈکٹ / کسٹمر لسٹ میں اوپر نیچے · بل میں: اوپر / نیچے والی لائن" } },
   { page: SALE_PAGE, keys: "Enter", label: { en: "Add the highlighted product (or create a new one if nothing matches)", ur: "منتخب پروڈکٹ شامل کریں (یا نئی بنائیں اگر کچھ نہ ملے)" } },
   { page: SALE_PAGE, keys: "Enter", label: { en: "In a cart line: Price → Qty → Discount → new line", ur: "کارٹ لائن میں: قیمت ← مقدار ← ڈسکاؤنٹ ← نئی لائن" } },
   { page: SALE_PAGE, keys: "Ctrl + Enter", label: { en: "Save bill & print (same as F4)", ur: "بل محفوظ اور پرنٹ (F4 کی طرح)" } },
   { page: SALE_PAGE, keys: "Esc", label: { en: "Close the list / cancel a cost change", ur: "لسٹ بند کریں / لاگت کی تبدیلی منسوخ" } },
   { page: PURCHASE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
-  { page: PURCHASE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / supplier list", ur: "پروڈکٹ / سپلائر لسٹ میں اوپر نیچے" } },
+  { page: PURCHASE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / supplier list · in the bill: line above / below", ur: "پروڈکٹ / سپلائر لسٹ میں اوپر نیچے · بل میں: اوپر / نیچے والی لائن" } },
   { page: PURCHASE_PAGE, keys: "Enter", label: { en: "Add the highlighted product · in a line: Cost → Qty → new line", ur: "منتخب پروڈکٹ شامل کریں · لائن میں: لاگت ← مقدار ← نئی لائن" } },
   { page: PURCHASE_PAGE, keys: "Esc", label: { en: "Close the list / leave the purchase screen", ur: "لسٹ بند کریں / خریداری اسکرین سے باہر" } },
   { page: EVERYWHERE, keys: "Esc", label: { en: "Close the open window / help panel", ur: "کھلی ونڈو / مدد بند کریں" } },

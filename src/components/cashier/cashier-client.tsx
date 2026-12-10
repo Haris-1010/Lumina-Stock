@@ -447,6 +447,22 @@ export function CashierClient({
     focusField(searchRef.current);
   }
 
+  /** ↑ / ↓ in a bill line: same box on the line above / below. Below the last line is the new empty line. */
+  function moveToLine(productId: string, direction: -1 | 1, refs: React.RefObject<Record<string, HTMLInputElement | null>>) {
+    const index = cart.findIndex((line) => line.productId === productId);
+    const target = cart[index + direction];
+    if (target) {
+      setActiveLineId(target.productId);
+      focusField(refs.current[target.productId]);
+      refs.current[target.productId]?.scrollIntoView({ block: "nearest" });
+    } else if (direction === 1) {
+      setActiveLineId(null);
+      setShowProductDropdown(false);
+      focusField(searchRef.current);
+      searchRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }
+
   function selectProduct(product: CashierProduct) {
     if (checkoutLock.current) return;
     addProductToCart(product);
@@ -914,26 +930,6 @@ export function CashierClient({
     );
   }
 
-  /** ↑/↓ in the qty box: one step up or down (starting from whatever is typed), never below one step. */
-  function stepQuantityWithArrow(productId: string, direction: 1 | -1) {
-    setActiveLineId(productId);
-    const current = cart.find((line) => line.productId === productId);
-    if (!current) return;
-
-    const step = quantityStepForSaleUnit(current.saleUnit);
-    const draft = Number.parseFloat(quantityDraftByProductId[productId] ?? "");
-    const base = Number.isFinite(draft) ? draft : current.quantity;
-    const nextQuantity = normalizeEnteredQuantity(current.saleUnit, Math.max(step, base + direction * step));
-
-    setFeedback(null);
-    clearQuantityDraft(productId);
-    setCart((prev) =>
-      prev.map((line) =>
-        line.productId === productId ? { ...line, quantity: nextQuantity } : line
-      )
-    );
-  }
-
   function updateQuantityDraft(productId: string, value: string) {
     setQuantityDraftByProductId((prev) => ({
       ...prev,
@@ -1221,7 +1217,15 @@ export function CashierClient({
     if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (!showProductDropdown) { setShowProductDropdown(true); return; }
+      // List closed: ↑ goes up to the last line of the bill, ↓ stays here
+      if (!showProductDropdown) {
+        const last = cart[cart.length - 1];
+        if (event.key === "ArrowUp" && last) {
+          setActiveLineId(last.productId);
+          focusField(priceRefs.current[last.productId]);
+        }
+        return;
+      }
       const next = Math.max(0, Math.min(filteredProducts.length - 1, highlightedProduct + (event.key === "ArrowDown" ? 1 : -1)));
       setHighlightedProduct(next);
       setProductKeyboardSelection(true);
@@ -2193,7 +2197,7 @@ export function CashierClient({
                             if (event.ctrlKey || event.metaKey) return;
                             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
                               event.preventDefault();
-                              updateUnitPrice(line.productId, String(stepWholeRupee(line.unitPrice, event.key)));
+                              moveToLine(line.productId, event.key === "ArrowUp" ? -1 : 1, priceRefs);
                               return;
                             }
                             if (event.key === "Enter") {
@@ -2220,7 +2224,7 @@ export function CashierClient({
                             if (event.ctrlKey || event.metaKey) return;
                             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
                               event.preventDefault();
-                              stepQuantityWithArrow(line.productId, event.key === "ArrowUp" ? 1 : -1);
+                              moveToLine(line.productId, event.key === "ArrowUp" ? -1 : 1, quantityRefs);
                               return;
                             }
                             if (event.key === "Enter") {
@@ -2241,6 +2245,11 @@ export function CashierClient({
                           onFocus={event => event.currentTarget.select()}
                           onKeyDown={(event) => {
                             if (event.ctrlKey || event.metaKey) return;
+                            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                              event.preventDefault();
+                              moveToLine(line.productId, event.key === "ArrowUp" ? -1 : 1, discountRefs);
+                              return;
+                            }
                             if (event.key === "Enter") {
                               // Line finished: go to the new empty line below to enter the next product
                               event.preventDefault();
