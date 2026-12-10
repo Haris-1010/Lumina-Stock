@@ -2093,7 +2093,7 @@ export function CashierClient({
             )}
           </div>
 
-          {/* ── Customer + product search ── */}
+          {/* ── Customer ── */}
           <div className="grid gap-x-4 gap-y-1 px-3 py-1.5 md:grid-cols-2">
             {/* Customer */}
             <div className="flex min-w-0 items-center gap-2">
@@ -2190,110 +2190,6 @@ export function CashierClient({
               )}
             </div>
 
-            {/* Product search */}
-            <div
-              className={cn(
-                "flex min-w-0 gap-2",
-                showProductDropdown
-                  ? "fixed inset-0 z-50 flex-col bg-white p-4 dark:bg-zinc-950"
-                  : "relative items-center"
-              )}
-              onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                  setShowProductDropdown(false);
-                }
-              }}
-            >
-              <div className="flex shrink-0 items-center justify-between gap-2">
-                <span className={cn("shrink-0", showProductDropdown && "text-base font-bold")}>{language === "ur" ? "پروڈکٹ:" : "Product:"}</span>
-                {showProductDropdown && (
-                  <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => setShowProductDropdown(false)} className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label={language === "ur" ? "بند کریں" : "Close"}>
-                    Esc <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-              <Input
-                ref={searchRef}
-                role="combobox"
-                aria-label="Search products"
-                aria-autocomplete="list"
-                aria-expanded={showProductDropdown}
-                aria-controls="product-results"
-                aria-activedescendant={filteredProducts[highlightedProduct] ? `product-option-${highlightedProduct}` : undefined}
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); setHighlightedProduct(0); setProductKeyboardSelection(false); setShowProductDropdown(true); }}
-                onClick={() => setShowProductDropdown(true)}
-                onKeyDown={(event) => {
-                  if (event.key === "Tab" && event.shiftKey) {
-                    event.preventDefault();
-                    if (customerSearchRef.current) {
-                      focusField(customerSearchRef.current);
-                    }
-                    return;
-                  }
-                  handleQuickAddFromSearch(event);
-                }}
-                placeholder={`${labels.searchPlaceholder} (Tab)`}
-                className={cn(DOS_INPUT, "")}
-              />
-              {showProductDropdown && (
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
-                  {filteredProducts.length > 0 && (
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto_64px] gap-3 bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                      <span>{language === "ur" ? "پروڈکٹ" : "PRODUCT"}</span>
-                      <span className="text-right">{language === "ur" ? "قیمت" : "RATE"}</span>
-                      <span className="text-right">{language === "ur" ? "اسٹاک" : "STOCK"}</span>
-                    </div>
-                  )}
-                  {filteredProducts.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 py-4">
-                      <p className="text-center text-zinc-500">{language === "ur" ? "اس تلاش سے کوئی پروڈکٹ نہیں ملی۔" : "No products matched this search."}</p>
-                      {canEditInventory && search.trim() && (
-                        <button
-                          type="button"
-                          onClick={openAddProduct}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300"
-                        >
-                          <Plus className="h-4 w-4" />
-                          {language === "ur" ? `نیا آئٹم شامل کریں "${search.trim()}"` : `Add new item "${search.trim()}"`}
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div id="product-results" role="listbox" aria-label="Products" className="min-h-0 flex-1 overflow-y-auto custom-scrollbar [scrollbar-gutter:stable]">
-                      {filteredProducts.map((product, index) => {
-                        const isOut = product.currentStock <= 0;
-                        const isHighlighted = productKeyboardSelection && index === highlightedProduct;
-                        return (
-                          <div
-                            key={product.id}
-                            id={`product-option-${index}`}
-                            role="option"
-                            aria-selected={index === highlightedProduct}
-                            onMouseDown={(event) => event.preventDefault()}
-                            onClick={() => selectProduct(product)}
-                            className={cn(
-                              "grid cursor-pointer grid-cols-[minmax(0,1fr)_auto_64px] items-center gap-3 border-b border-zinc-100 px-2 py-1 dark:border-zinc-800",
-                              isHighlighted ? "bg-emerald-100 dark:bg-emerald-900/40" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                            )}
-                          >
-                            <p className="truncate">
-                              <span className="font-mono">{product.sku}</span>{" "}
-                              <span className="font-bold uppercase">{withUrduMeaning(product.name, language)}</span>
-                              <span className={cn("ml-2 text-xs", isHighlighted ? "text-zinc-500" : "text-zinc-500")}>{withUrduMeaning(product.category, language)}</span>
-                            </p>
-                            <span className="text-right font-bold tabular-nums">{formatMoney(product.sellingPrice)}</span>
-                            <span className={cn("text-right font-bold tabular-nums", isOut ? ("text-rose-600 dark:text-rose-400") : "")} title={labels.stock}>
-                              {product.currentStock}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
 
           {/* ── Bill lines ── */}
@@ -2308,9 +2204,7 @@ export function CashierClient({
                 <span className="text-right">{language === "ur" ? "رقم" : "NET VALUE"}</span>
                 <span />
               </div>
-              {cart.length === 0 ? (
-                <p className="px-3 py-6 text-center text-zinc-500">{labels.cartEmpty} {language === "ur" ? "— پروڈکٹ کے لیے Tab دبائیں" : "— press Tab for products"}</p>
-              ) : (
+              {(
                 <div className="max-h-[calc(100dvh-380px)] min-h-[120px] flex-1 overflow-y-auto custom-scrollbar">
                   {cart.map((line) => {
                     const lineGross = toMoney(line.quantity * line.unitPrice);
@@ -2408,9 +2302,12 @@ export function CashierClient({
                           onKeyDown={(event) => {
                             if (event.ctrlKey || event.metaKey) return;
                             if (event.key === "Enter") {
-                              // Line finished. The product list does not open by itself — press Tab for it.
+                              // Line finished: go to the new empty line below to enter the next product
                               event.preventDefault();
-                              cartSectionRef.current?.focus();
+                              setActiveLineId(null);
+                              setShowProductDropdown(false);
+                              focusField(searchRef.current);
+                              searchRef.current?.scrollIntoView({ block: "nearest" });
                             }
                           }}
                           value={line.discountPct > 0 ? line.discountPct : ""}
@@ -2439,6 +2336,110 @@ export function CashierClient({
                       </div>
                     );
                   })}
+            {/* New line: type here to add a product (Enter on Disc% lands here) */}
+            <div
+              className={cn(
+                "flex min-w-0 gap-2",
+                showProductDropdown
+                  ? "fixed inset-0 z-50 flex-col bg-white p-4 dark:bg-zinc-950"
+                  : "relative items-center bg-emerald-50/70 px-3 py-1 dark:bg-emerald-950/20"
+              )}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setShowProductDropdown(false);
+                }
+              }}
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <span className={cn("shrink-0", showProductDropdown ? "text-base font-bold" : "w-8 text-xs text-zinc-500")}>{showProductDropdown ? (language === "ur" ? "پروڈکٹ:" : "Product:") : `${cart.length + 1}.`}</span>
+                {showProductDropdown && (
+                  <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => setShowProductDropdown(false)} className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label={language === "ur" ? "بند کریں" : "Close"}>
+                    Esc <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <Input
+                ref={searchRef}
+                role="combobox"
+                aria-label="Search products"
+                aria-autocomplete="list"
+                aria-expanded={showProductDropdown}
+                aria-controls="product-results"
+                aria-activedescendant={filteredProducts[highlightedProduct] ? `product-option-${highlightedProduct}` : undefined}
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setHighlightedProduct(0); setProductKeyboardSelection(false); setShowProductDropdown(true); }}
+                onClick={() => setShowProductDropdown(true)}
+                onKeyDown={(event) => {
+                  if (event.key === "Tab" && event.shiftKey) {
+                    event.preventDefault();
+                    if (customerSearchRef.current) {
+                      focusField(customerSearchRef.current);
+                    }
+                    return;
+                  }
+                  handleQuickAddFromSearch(event);
+                }}
+                placeholder={language === "ur" ? "نئی لائن — پروڈکٹ کا نام یا کوڈ لکھیں" : "New line — type product name or code"}
+                className={cn(DOS_INPUT, !showProductDropdown && "max-w-md")}
+              />
+              {showProductDropdown && (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
+                  {filteredProducts.length > 0 && (
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_64px] gap-3 bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                      <span>{language === "ur" ? "پروڈکٹ" : "PRODUCT"}</span>
+                      <span className="text-right">{language === "ur" ? "قیمت" : "RATE"}</span>
+                      <span className="text-right">{language === "ur" ? "اسٹاک" : "STOCK"}</span>
+                    </div>
+                  )}
+                  {filteredProducts.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 py-4">
+                      <p className="text-center text-zinc-500">{language === "ur" ? "اس تلاش سے کوئی پروڈکٹ نہیں ملی۔" : "No products matched this search."}</p>
+                      {canEditInventory && search.trim() && (
+                        <button
+                          type="button"
+                          onClick={openAddProduct}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+                        >
+                          <Plus className="h-4 w-4" />
+                          {language === "ur" ? `نیا آئٹم شامل کریں "${search.trim()}"` : `Add new item "${search.trim()}"`}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div id="product-results" role="listbox" aria-label="Products" className="min-h-0 flex-1 overflow-y-auto custom-scrollbar [scrollbar-gutter:stable]">
+                      {filteredProducts.map((product, index) => {
+                        const isOut = product.currentStock <= 0;
+                        const isHighlighted = productKeyboardSelection && index === highlightedProduct;
+                        return (
+                          <div
+                            key={product.id}
+                            id={`product-option-${index}`}
+                            role="option"
+                            aria-selected={index === highlightedProduct}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => selectProduct(product)}
+                            className={cn(
+                              "grid cursor-pointer grid-cols-[minmax(0,1fr)_auto_64px] items-center gap-3 border-b border-zinc-100 px-2 py-1 dark:border-zinc-800",
+                              isHighlighted ? "bg-emerald-100 dark:bg-emerald-900/40" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                            )}
+                          >
+                            <p className="truncate">
+                              <span className="font-mono">{product.sku}</span>{" "}
+                              <span className="font-bold uppercase">{withUrduMeaning(product.name, language)}</span>
+                              <span className={cn("ml-2 text-xs", isHighlighted ? "text-zinc-500" : "text-zinc-500")}>{withUrduMeaning(product.category, language)}</span>
+                            </p>
+                            <span className="text-right font-bold tabular-nums">{formatMoney(product.sellingPrice)}</span>
+                            <span className={cn("text-right font-bold tabular-nums", isOut ? ("text-rose-600 dark:text-rose-400") : "")} title={labels.stock}>
+                              {product.currentStock}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
                 </div>
               )}
             </div>
