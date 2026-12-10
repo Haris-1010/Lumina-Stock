@@ -78,7 +78,7 @@ export function PurchaseEntry({
   onSupplierChange: (id: string) => void;
   lines: PurchaseEntryLine[];
   onLinesChange: (update: (prev: PurchaseEntryLine[]) => PurchaseEntryLine[]) => void;
-  /** Save; with a print format the purchase is printed too (F8 Save & Print). */
+  /** Save; with a print choice (from F4's Which print? dialog) the purchase is printed too. */
   onSave: (print?: { format: PrintFormat; showHeader: boolean }) => void;
   onCancel: () => void;
   isPending: boolean;
@@ -217,11 +217,11 @@ export function PurchaseEntry({
   useEffect(() => { visibleLinesCountRef.current = visibleLines.length; });
 
   // Latest versions of the actions for the key listener
-  const actionsRef = useRef({ save: () => onSave(), saveAndPrint: () => {}, cancel: onCancel, removeActive: () => {}, changeCost: () => {} });
+  const actionsRef = useRef({ save: () => {}, cancel: onCancel, removeActive: () => {}, changeCost: () => {} });
   useEffect(() => {
     actionsRef.current = {
-      save: () => onSave(),
-      saveAndPrint: () => { if (!isPending && visibleLines.length > 0 && supplierId) setAskPrint(true); },
+      // F4: save & print — first asks store name on top, Thermal or A4
+      save: () => { if (!isPending && visibleLines.length > 0 && supplierId) setAskPrint(true); else onSave(); },
       cancel: onCancel,
       removeActive: () => { if (activeLine && !isPending) removeLine(activeLine.productId); },
       changeCost: () => { if (activeLine) focusField(costRefs.current[activeLine.productId]); },
@@ -242,7 +242,6 @@ export function PurchaseEntry({
       };
       const actions = actionsRef.current;
       if (matchesCombo(event, shortcuts["po.save"])) run(actions.save);
-      else if (matchesCombo(event, shortcuts["po.saveAndPrint"])) run(actions.saveAndPrint);
       else if (matchesCombo(event, shortcuts["po.help"])) run(() => setHelpOpen(true));
       else if (matchesCombo(event, shortcuts["po.expand"])) run(toggleExpanded);
       else if (matchesCombo(event, shortcuts["po.supplier"])) run(openSupplierPicker);
@@ -601,19 +600,11 @@ export function PurchaseEntry({
             ))}
             <button
               type="button"
-              onClick={() => onSave()}
-              disabled={isPending || visibleLines.length === 0 || !supplierId}
-              className="ml-auto rounded-lg border border-emerald-600 px-4 py-1 font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
-            >
-              {formatCombo(shortcuts["po.save"])}-{saveLabel}
-            </button>
-            <button
-              type="button"
               onClick={() => setAskPrint(true)}
               disabled={isPending || visibleLines.length === 0 || !supplierId}
-              className="rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="ml-auto rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
-              {formatCombo(shortcuts["po.saveAndPrint"])}-{ur ? "محفوظ اور پرنٹ" : "Save & Print"}
+              {formatCombo(shortcuts["po.save"])}-{saveLabel}
             </button>
           </div>
         </div>
@@ -625,7 +616,7 @@ export function PurchaseEntry({
         onClose={() => setAskPrint(false)}
         onChoose={(format, showHeader) => { setAskPrint(false); onSave({ format, showHeader }); }}
         ur={ur}
-        title={ur ? "خریداری محفوظ اور پرنٹ — کون سا پرنٹ؟" : "Save & print — which print?"}
+        title={ur ? "خریداری محفوظ اور پرنٹ" : "Save & print purchase"}
       />
     </div>
   );

@@ -10,7 +10,6 @@ import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "r
 export type ShortcutId =
   | "cashier.help"
   | "cashier.checkout"
-  | "cashier.saveAndPrint"
   | "cashier.holdBill"
   | "cashier.heldBills"
   | "cashier.customer"
@@ -24,7 +23,6 @@ export type ShortcutId =
   | "po.help"
   | "po.new"
   | "po.save"
-  | "po.saveAndPrint"
   | "po.supplier"
   | "po.removeLine"
   | "po.changeCost"
@@ -52,8 +50,7 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "cashier.help", page: SALE_PAGE, label: { en: "Show all keys (this list)", ur: "تمام کیز دکھائیں" }, defaultCombo: "F1" },
   { id: "cashier.holdBill", page: SALE_PAGE, label: { en: "Save bill in memory (hold)", ur: "بل میموری میں محفوظ کریں (ہولڈ)" }, defaultCombo: "F2" },
   { id: "cashier.heldBills", page: SALE_PAGE, label: { en: "Recall bill from memory (held bills)", ur: "میموری سے بل واپس لائیں (ہولڈ بلز)" }, defaultCombo: "F3" },
-  { id: "cashier.checkout", page: SALE_PAGE, label: { en: "Save bill (no print)", ur: "بل محفوظ کریں (پرنٹ کے بغیر)" }, defaultCombo: "F4" },
-  { id: "cashier.saveAndPrint", page: SALE_PAGE, label: { en: "Save bill & print (asks Thermal or A4)", ur: "بل محفوظ اور پرنٹ (تھرمل یا A4 پوچھے گا)" }, defaultCombo: "F8" },
+  { id: "cashier.checkout", page: SALE_PAGE, label: { en: "Save bill & print (asks store name, Thermal or A4)", ur: "بل محفوظ اور پرنٹ (اسٹور کا نام، تھرمل یا A4 پوچھے گا)" }, defaultCombo: "F4" },
   { id: "cashier.expand", page: SALE_PAGE, label: { en: "Expand screen (hide / show side menu)", ur: "اسکرین بڑی کریں (سائیڈ مینو چھپائیں / دکھائیں)" }, defaultCombo: "F7" },
   { id: "cashier.customer", page: SALE_PAGE, label: { en: "Change customer (bill header)", ur: "کسٹمر تبدیل کریں (بل ہیڈر)" }, defaultCombo: "Alt+H" },
   { id: "cashier.removeLine", page: SALE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
@@ -65,8 +62,7 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
 
   { id: "po.help", page: PURCHASE_PAGE, label: { en: "Show all keys (this list)", ur: "تمام کیز دکھائیں" }, defaultCombo: "F1" },
   { id: "po.new", page: PURCHASE_PAGE, label: { en: "New purchase", ur: "نئی خریداری" }, defaultCombo: "F2" },
-  { id: "po.save", page: PURCHASE_PAGE, label: { en: "Save purchase (stock is added)", ur: "خریداری محفوظ کریں (اسٹاک شامل)" }, defaultCombo: "F4" },
-  { id: "po.saveAndPrint", page: PURCHASE_PAGE, label: { en: "Save purchase & print (asks Thermal or A4)", ur: "خریداری محفوظ اور پرنٹ (تھرمل یا A4 پوچھے گا)" }, defaultCombo: "F8" },
+  { id: "po.save", page: PURCHASE_PAGE, label: { en: "Save purchase & print (stock is added; asks store name, Thermal or A4)", ur: "خریداری محفوظ اور پرنٹ (اسٹاک شامل؛ اسٹور کا نام، تھرمل یا A4 پوچھے گا)" }, defaultCombo: "F4" },
   { id: "po.expand", page: PURCHASE_PAGE, label: { en: "Expand screen (hide / show side menu)", ur: "اسکرین بڑی کریں (سائیڈ مینو چھپائیں / دکھائیں)" }, defaultCombo: "F7" },
   { id: "po.supplier", page: PURCHASE_PAGE, label: { en: "Change supplier", ur: "سپلائر تبدیل کریں" }, defaultCombo: "Alt+S" },
   { id: "po.removeLine", page: PURCHASE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
@@ -78,7 +74,7 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
   { page: SALE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / customer list · in the bill: line above / below", ur: "پروڈکٹ / کسٹمر لسٹ میں اوپر نیچے · بل میں: اوپر / نیچے والی لائن" } },
   { page: SALE_PAGE, keys: "Enter", label: { en: "Add the highlighted product (or create a new one if nothing matches)", ur: "منتخب پروڈکٹ شامل کریں (یا نئی بنائیں اگر کچھ نہ ملے)" } },
   { page: SALE_PAGE, keys: "Enter", label: { en: "In a cart line: Price → Qty → Discount → new line", ur: "کارٹ لائن میں: قیمت ← مقدار ← ڈسکاؤنٹ ← نئی لائن" } },
-  { page: SALE_PAGE, keys: "Ctrl + Enter", label: { en: "Save bill (same as F4)", ur: "بل محفوظ کریں (F4 کی طرح)" } },
+  { page: SALE_PAGE, keys: "Ctrl + Enter", label: { en: "Save bill & print (same as F4)", ur: "بل محفوظ اور پرنٹ (F4 کی طرح)" } },
   { page: SALE_PAGE, keys: "Esc", label: { en: "Close the list / cancel a cost change", ur: "لسٹ بند کریں / لاگت کی تبدیلی منسوخ" } },
   { page: PURCHASE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
   { page: PURCHASE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / supplier list · in the bill: line above / below", ur: "پروڈکٹ / سپلائر لسٹ میں اوپر نیچے · بل میں: اوپر / نیچے والی لائن" } },

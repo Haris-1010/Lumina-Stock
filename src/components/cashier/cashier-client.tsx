@@ -324,9 +324,8 @@ export function CashierClient({
   const checkoutLock = useRef(false);
   const paidNowRef = useRef<HTMLInputElement>(null);
   // Latest versions of the keyboard actions, so the key listener never uses stale cart data
-  const keyActionsRef = useRef<{ checkout: () => void; saveAndPrint: () => void; hold: () => void; removeLine: () => void; changeRate: () => void }>({
+  const keyActionsRef = useRef<{ checkout: () => void; hold: () => void; removeLine: () => void; changeRate: () => void }>({
     checkout: () => {},
-    saveAndPrint: () => {},
     hold: () => {},
     removeLine: () => {},
     changeRate: () => {},
@@ -371,7 +370,6 @@ export function CashierClient({
       };
       const actions = keyActionsRef.current;
       if (matchesCombo(event, shortcuts["cashier.checkout"]) || matchesCombo(event, "Ctrl+Enter")) run(actions.checkout);
-      else if (matchesCombo(event, shortcuts["cashier.saveAndPrint"])) run(actions.saveAndPrint);
       else if (matchesCombo(event, shortcuts["cashier.help"])) run(() => setHelpOpen(true));
       else if (matchesCombo(event, shortcuts["cashier.holdBill"])) run(actions.hold);
       else if (matchesCombo(event, shortcuts["cashier.heldBills"])) run(() => setShowHeldBills((v) => !v));
@@ -1241,7 +1239,7 @@ export function CashierClient({
     }
   }
 
-  /** Save the bill. With a print format the bill is printed too (F8 Save & Print); without, only saved (F4). */
+  /** Save the bill; with a print choice (from F4's Which print? dialog) it is printed too. */
   function handleCheckout(print: { format: PrintFormat; showHeader: boolean } | null = null) {
     const printFormat = print?.format ?? null;
     if (checkoutLock.current || isPending) return;
@@ -1482,8 +1480,8 @@ export function CashierClient({
 
   useEffect(() => {
     keyActionsRef.current = {
-      checkout: () => handleCheckout(null),
-      saveAndPrint: () => {
+      // F4: save & print — first asks store name on top, Thermal or A4
+      checkout: () => {
         if (checkoutLock.current || isPending) return;
         if (cart.length === 0) { setFeedback({ type: "error", message: labels.addAtLeastOne }); return; }
         setPrintAsk({ kind: "checkout" });
@@ -1516,7 +1514,7 @@ export function CashierClient({
     });
   }
 
-  /** Which print? dialog: for saving the current bill (F8) or reprinting a saved one */
+  /** Which print? dialog: for saving the current bill (F4) or reprinting a saved one */
   function choosePrintFormat(format: PrintFormat, showHeader: boolean) {
     const ask = printAsk;
     setPrintAsk(null);
@@ -2401,21 +2399,13 @@ export function CashierClient({
             ))}
             <button
               type="button"
-              onClick={() => handleCheckout(null)}
+              onClick={() => keyActionsRef.current.checkout()}
               disabled={cart.length === 0 || !canCheckout || isPending}
-              className="ml-auto rounded-lg border border-emerald-600 px-4 py-1 font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
+              className="ml-auto rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               {isPending
                 ? labels.processing
-                : `${formatCombo(shortcuts["cashier.checkout"])}-${editingSale ? (language === "ur" ? "تبدیلیاں محفوظ کریں" : "Save Changes") : (language === "ur" ? "محفوظ کریں" : "Save Invoice")}`}
-            </button>
-            <button
-              type="button"
-              onClick={() => keyActionsRef.current.saveAndPrint()}
-              disabled={cart.length === 0 || !canCheckout || isPending}
-              className="rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              {`${formatCombo(shortcuts["cashier.saveAndPrint"])}-${language === "ur" ? "محفوظ اور پرنٹ" : "Save & Print"}`}
+                : `${formatCombo(shortcuts["cashier.checkout"])}-${editingSale ? (language === "ur" ? "تبدیلیاں محفوظ کریں" : "Save Changes") : (language === "ur" ? "بل محفوظ کریں" : "Save Invoice")}`}
             </button>
           </div>
         </div>
@@ -2494,7 +2484,7 @@ export function CashierClient({
         onClose={() => setPrintAsk(null)}
         onChoose={choosePrintFormat}
         ur={language === "ur"}
-        title={printAsk?.kind === "checkout" ? (language === "ur" ? "بل محفوظ اور پرنٹ — کون سا پرنٹ؟" : "Save & print — which print?") : undefined}
+        title={printAsk?.kind === "checkout" ? (language === "ur" ? "بل محفوظ اور پرنٹ" : "Save & print bill") : undefined}
       />
     </div>
   );
