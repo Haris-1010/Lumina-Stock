@@ -33,6 +33,9 @@ import { useOnlineStatus } from "@/hooks/use-online-status";
 import { SALE_PAGE, formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
 import { setFocusMode, useFocusMode } from "@/lib/focus-mode";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
+import { PrintFormatDialog } from "@/components/print/print-format-dialog";
+import type { PrintFormat } from "@/lib/invoice-document";
+import { openPrintWindow, printDocInWindow, saleReceiptAsInvoice } from "@/lib/print-docs";
 import {
   Dialog,
   DialogContent,
@@ -122,15 +125,6 @@ function formatShortDate(value: string | null | undefined) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getFullYear()).slice(-2)}`;
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function saleUnitMultiplier(saleUnit: CashierSaleUnit) {
@@ -299,6 +293,7 @@ export function CashierClient({
   const [showCost, setShowCost] = useState(false);
   const [showPrevious, setShowPrevious] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [printAsk, setPrintAsk] = useState<{ kind: "checkout" } | { kind: "receipt"; receipt: CashierSaleReceipt } | null>(null);
   const [expanded, toggleExpanded] = useFocusMode();
   // The sale screen always opens expanded (no side menu). F7 still shows the menu for this visit.
   useEffect(() => { setFocusMode(true); }, []);
@@ -329,8 +324,9 @@ export function CashierClient({
   const checkoutLock = useRef(false);
   const paidNowRef = useRef<HTMLInputElement>(null);
   // Latest versions of the keyboard actions, so the key listener never uses stale cart data
-  const keyActionsRef = useRef<{ checkout: () => void; hold: () => void; removeLine: () => void; changeRate: () => void }>({
+  const keyActionsRef = useRef<{ checkout: () => void; saveAndPrint: () => void; hold: () => void; removeLine: () => void; changeRate: () => void }>({
     checkout: () => {},
+    saveAndPrint: () => {},
     hold: () => {},
     removeLine: () => {},
     changeRate: () => {},
@@ -375,6 +371,7 @@ export function CashierClient({
       };
       const actions = keyActionsRef.current;
       if (matchesCombo(event, shortcuts["cashier.checkout"]) || matchesCombo(event, "Ctrl+Enter")) run(actions.checkout);
+      else if (matchesCombo(event, shortcuts["cashier.saveAndPrint"])) run(actions.saveAndPrint);
       else if (matchesCombo(event, shortcuts["cashier.help"])) run(() => setHelpOpen(true));
       else if (matchesCombo(event, shortcuts["cashier.holdBill"])) run(actions.hold);
       else if (matchesCombo(event, shortcuts["cashier.heldBills"])) run(() => setShowHeldBills((v) => !v));
@@ -1244,7 +1241,8 @@ export function CashierClient({
     }
   }
 
-  function handleCheckout() {
+  /** Save the bill. With a print format the bill is printed too (F8 Save & Print); without, only saved (F4). */
+  function handleCheckout(printFormat: PrintFormat | null = null) {
     if (checkoutLock.current || isPending) return;
     if (cart.length === 0) {
       setFeedback({ type: "error", message: labels.addAtLeastOne });
@@ -1284,18 +1282,17 @@ export function CashierClient({
     const heldBillToClose = activeHeldBillId;
     const checkoutPaidAmount = loanAmount > 0 ? paidNow : null;
     const checkoutDueDate = loanAmount > 0 ? effectiveDueDate : null;
-    // Reserve the window during the keyboard/click gesture, before saving asynchronously.
-    const printWindow = window.open("", "_blank", "width=420,height=760");
-    if (!printWindow) {
+    // Reserve the print window during the keyboard/click gesture, before saving asynchronously.
+    const printWindow = printFormat ? openPrintWindow(printFormat) : null;
+    if (printFormat && !printWindow) {
       setFeedback({ type: "error", message: "Allow pop-ups for this site, then try again. The sale has not been saved." });
       return;
     }
-    printWindow.document.body.textContent = "Preparing receipt…";
     checkoutLock.current = true;
     const tenderedAmount = 0;
 
     if (editingSale && !isOnline) {
-      printWindow.close();
+      printWindow?.close();
       checkoutLock.current = false;
       setFeedback({ type: "error", message: language === "ur" ? "بل میں تبدیلی کے لیے انٹرنیٹ ضروری ہے۔" : "You need to be online to save changes to a bill." });
       return;
@@ -1386,11 +1383,11 @@ export function CashierClient({
             : "Sale saved offline. It will sync automatically when you reconnect.",
       });
       checkoutLock.current = false;
-      void handlePrintSlip(tempReceipt, printWindow);
+      if (printFormat) void printReceipt(tempReceipt, printFormat, printWindow);
       focusField(searchRef.current);
       return;
       } catch {
-        printWindow.close();
+        printWindow?.close();
         setFeedback({ type: "error", message: "Could not save the offline sale. Your cart has been kept." });
       } finally {
         checkoutLock.current = false;
@@ -1413,7 +1410,7 @@ export function CashierClient({
         : await completeCashierSaleForCurrentOrganization(checkoutInput);
 
       if (result.error || !result.receipt) {
-        printWindow.close();
+        printWindow?.close();
         setFeedback({
           type: "error",
           message:
@@ -1471,10 +1468,10 @@ export function CashierClient({
       } else {
         setFeedback({ type: "success", message: labels.saleSaved });
       }
-      await handlePrintSlip(completedReceipt, printWindow);
+      if (printFormat) await printReceipt(completedReceipt, printFormat, printWindow);
       focusField(searchRef.current);
       } catch {
-        printWindow.close();
+        printWindow?.close();
         setFeedback({ type: "error", message: "Checkout could not be confirmed. Check Sales History before retrying." });
       } finally {
         checkoutLock.current = false;
@@ -1484,7 +1481,12 @@ export function CashierClient({
 
   useEffect(() => {
     keyActionsRef.current = {
-      checkout: handleCheckout,
+      checkout: () => handleCheckout(null),
+      saveAndPrint: () => {
+        if (checkoutLock.current || isPending) return;
+        if (cart.length === 0) { setFeedback({ type: "error", message: labels.addAtLeastOne }); return; }
+        setPrintAsk({ kind: "checkout" });
+      },
       hold: () => { if (cart.length > 0 && !isPending && !editingSale) holdCurrentBill(); },
       removeLine: () => {
         if (!activeLine || isPending) return;
@@ -1496,15 +1498,11 @@ export function CashierClient({
     };
   });
 
-  async function handlePrintSlip(targetReceipt: CashierSaleReceipt, reservedWindow?: Window) {
-    const targetTenderedAmount =
-      targetReceipt.orderId in tenderedByOrderId
-        ? tenderedByOrderId[targetReceipt.orderId]
-        : null;
-
-    const popup = reservedWindow ?? window.open("", "_blank", "width=420,height=760");
+  /** Print a saved bill as Thermal (80 mm) or A4. `reservedWindow` is opened during the key press. */
+  async function printReceipt(targetReceipt: CashierSaleReceipt, format: PrintFormat, reservedWindow?: Window | null) {
+    const popup = reservedWindow ?? openPrintWindow(format);
     if (!popup || popup.closed) {
-      setFeedback({ type: "error", message: "The receipt is saved. Use Sales History to print it." });
+      setFeedback({ type: "error", message: language === "ur" ? "پرنٹ ونڈو نہیں کھلی — اس سائٹ کے لیے pop-ups کی اجازت دیں۔" : "The print window did not open — allow pop-ups for this site. The bill is saved; print it again from Sales History." });
       return;
     }
     let branding = { name: propOrganizationName ?? targetReceipt.organizationName, logoUrl: initialLogoUrl, address: initialAddress, phone: initialPhone };
@@ -1512,145 +1510,18 @@ export function CashierClient({
       try { branding = await getCurrentOrganizationBranding(); }
       catch { /* Use branding already loaded with the page. */ }
     }
-    const { logoUrl: orgLogoUrl, address: orgAddress, phone: orgPhone } = branding;
-
-
-    const printReceiptChangeDue =
-      targetTenderedAmount !== null
-        ? Math.max(0, toMoney(targetTenderedAmount - targetReceipt.totalAmount))
-        : null;
-    const printReceiptAmountDue =
-      targetTenderedAmount !== null
-        ? Math.max(0, toMoney(targetReceipt.totalAmount - targetTenderedAmount))
-        : null;
-
-    const hasDiscount = targetReceipt.items.some((l) => l.discountPct > 0);
-
-    const rowMarkup = targetReceipt.items
-      .map(
-        (line) => `
-          <tr>
-            <td>${escapeHtml(line.sku)}</td>
-            <td>${escapeHtml(line.name)}</td>
-            <td style="text-align:right;">${escapeHtml(formatSaleQuantity(line.quantity, line.saleUnit))}</td>
-            <td style="text-align:right;">${escapeHtml(formatMoney(line.unitPrice))}</td>
-            ${hasDiscount ? `<td style="text-align:right;">${line.discountPct > 0 ? `${line.discountPct}%` : "—"}</td>` : ""}
-            <td style="text-align:right;">${escapeHtml(formatMoney(line.lineTotal))}</td>
-          </tr>
-        `
-      )
-      .join("");
-
-    const logoHtml = orgLogoUrl
-      ? `<div style="text-align:center;margin-bottom:10px;"><img src="${escapeHtml(orgLogoUrl)}" alt="Logo" style="max-height:64px;max-width:180px;object-fit:contain;" /></div>`
-      : "";
-    const addressHtml = orgAddress
-      ? `<p class="meta" style="text-align:center;">${escapeHtml(orgAddress)}</p>`
-      : "";
-    const phoneHtml = orgPhone
-      ? `<p class="meta" style="text-align:center;">${escapeHtml(orgPhone)}</p>`
-      : "";
-    const customerHtml = targetReceipt.customerName
-      ? `<div class="customer-box">
-          <p class="meta"><strong>${language === "ur" ? "کسٹمر" : "Customer"}:</strong> ${escapeHtml(targetReceipt.customerName)}</p>
-         </div>`
-      : "";
-
-    popup.document.write(`
-      <!doctype html>
-      <html>
-        <head>
-          <meta charset="utf-8" />
-          <title>${escapeHtml(targetReceipt.orderNumber)}</title>
-          <style>
-            body { font-family: Arial, sans-serif; margin: 20px; color: #111827; }
-            h1 { margin: 0 0 4px; font-size: 17px; text-align: center; }
-            .org-header { text-align: center; margin-bottom: 10px; border-bottom: 1px solid #d1d5db; padding-bottom: 10px; }
-            .meta { font-size: 12px; color: #374151; margin: 2px 0; }
-            .customer-box { margin: 8px 0; padding: 6px 8px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 4px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 14px; }
-            th, td { border-bottom: 1px solid #e5e7eb; padding: 6px 0; font-size: 12px; }
-            th { text-align: left; font-weight: 700; }
-            .totals { margin-top: 12px; font-size: 12px; }
-            .totals .line { display: flex; justify-content: space-between; margin-top: 4px; }
-            .totals .discount { color: #059669; }
-            .footer { margin-top: 18px; text-align: center; font-size: 11px; color: #9ca3af; border-top: 1px solid #e5e7eb; padding-top: 8px; }
-          </style>
-        </head>
-        <body>
-          <div class="org-header">
-            ${logoHtml}
-            <h1>${escapeHtml(branding.name)}</h1>
-            ${addressHtml}
-            ${phoneHtml}
-          </div>
-
-          <p class="meta" style="text-align:center;font-weight:600;font-size:13px;">${escapeHtml(labels.receiptTitle)}</p>
-          <p class="meta">${escapeHtml(labels.orderNumber)}: <strong>${escapeHtml(targetReceipt.orderNumber)}</strong></p>
-          <p class="meta">${escapeHtml(labels.soldAt)}: ${escapeHtml(formatDateTimeStable(targetReceipt.createdAtIso))}</p>
-          <p class="meta">${escapeHtml(labels.soldBy)}: ${escapeHtml(targetReceipt.cashierName)}</p>
-          ${customerHtml}
-
-          <table>
-            <thead>
-              <tr>
-                <th>SKU</th>
-                <th>${language === "ur" ? "آئٹم" : "Item"}</th>
-                <th style="text-align:right;">${escapeHtml(labels.qty)}</th>
-                <th style="text-align:right;">${escapeHtml(labels.unitPrice)}</th>
-                ${hasDiscount ? `<th style="text-align:right;">${escapeHtml(labels.discount)}</th>` : ""}
-                <th style="text-align:right;">${escapeHtml(labels.subtotal)}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowMarkup}
-            </tbody>
-          </table>
-
-          <div class="totals">
-            <div class="line"><span>${escapeHtml(labels.soldUnits)}</span><strong>${escapeHtml(formatNumber(targetReceipt.itemCount))}</strong></div>
-            ${hasDiscount ? `<div class="line"><span>${escapeHtml(labels.grossTotal)}</span><strong>${escapeHtml(formatMoney(targetReceipt.subtotal))}</strong></div>` : ""}
-            ${hasDiscount ? `<div class="line discount"><span>${escapeHtml(labels.totalDiscount)}</span><strong>-${escapeHtml(formatMoney(targetReceipt.discountTotal))}</strong></div>` : ""}
-            <div class="line"><span>${escapeHtml(labels.subtotal)}</span><strong>${escapeHtml(formatMoney(targetReceipt.totalAmount))}</strong></div>
-            ${
-              targetTenderedAmount !== null
-                ? `<div class="line"><span>${escapeHtml(labels.cashReceived)}</span><strong>${escapeHtml(formatMoney(targetTenderedAmount))}</strong></div>`
-                : ""
-            }
-            ${
-              targetTenderedAmount !== null && printReceiptAmountDue !== null && printReceiptAmountDue > 0
-                ? `<div class="line"><span>${escapeHtml(labels.amountDue)}</span><strong>${escapeHtml(formatMoney(printReceiptAmountDue))}</strong></div>`
-                : ""
-            }
-            ${
-              targetTenderedAmount !== null && printReceiptChangeDue !== null && (printReceiptAmountDue === null || printReceiptAmountDue === 0)
-                ? `<div class="line"><span>${escapeHtml(labels.changeDue)}</span><strong>${escapeHtml(formatMoney(printReceiptChangeDue))}</strong></div>`
-                : ""
-            }
-            ${
-              (targetReceipt.balanceAmount ?? 0) > 0
-                ? `<div class="line"><span>${language === "ur" ? "ادا شدہ" : "Paid"}</span><strong>${escapeHtml(formatMoney(targetReceipt.paidAmount ?? 0))}</strong></div>
-                   <div class="line" style="color:#b91c1c;"><span>${language === "ur" ? "بقایا (ادھار)" : "Remaining (loan)"}</span><strong>${escapeHtml(formatMoney(targetReceipt.balanceAmount ?? 0))}</strong></div>
-                   ${targetReceipt.dueDateIso ? `<div class="line"><span>${language === "ur" ? "ادائیگی کی تاریخ" : "Pay by"}</span><strong>${escapeHtml(formatShortDate(targetReceipt.dueDateIso))}</strong></div>` : ""}`
-                : ""
-            }
-          </div>
-          <div class="footer">Thank you for your business!</div>
-        </body>
-      </html>
-    `);
-
-    popup.onafterprint = () => {
-      popup.close();
-      window.focus();
+    await printDocInWindow(popup, saleReceiptAsInvoice(targetReceipt), branding, format, language === "ur", () => {
       if (mode === "pos") focusField(searchRef.current);
-    };
-    popup.document.close();
-    await Promise.all(Array.from(popup.document.images).map(img => img.decode().catch(() => {})));
-    if (!popup.closed) {
-      popup.focus();
-      popup.print();
-    }
+    });
+  }
+
+  /** Which print? dialog: for saving the current bill (F8) or reprinting a saved one */
+  function choosePrintFormat(format: PrintFormat) {
+    const ask = printAsk;
+    setPrintAsk(null);
+    if (!ask) return;
+    if (ask.kind === "checkout") handleCheckout(format);
+    else void printReceipt(ask.receipt, format, openPrintWindow(format));
   }
 
   return (
@@ -1708,7 +1579,7 @@ export function CashierClient({
             <Button
               type="button"
               variant="outline"
-              onClick={() => handlePrintSlip(selectedReceipt)}
+              onClick={() => setPrintAsk({ kind: "receipt", receipt: selectedReceipt })}
               className="rounded-xl h-8 text-xs gap-1.5 border-zinc-200 dark:border-zinc-700"
             >
               <Printer className="h-3.5 w-3.5" />
@@ -2529,13 +2400,21 @@ export function CashierClient({
             ))}
             <button
               type="button"
-              onClick={handleCheckout}
+              onClick={() => handleCheckout(null)}
               disabled={cart.length === 0 || !canCheckout || isPending}
-              className="ml-auto rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="ml-auto rounded-lg border border-emerald-600 px-4 py-1 font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
             >
               {isPending
                 ? labels.processing
-                : `${formatCombo(shortcuts["cashier.checkout"])}-${editingSale ? (language === "ur" ? "تبدیلیاں محفوظ کریں" : "Save Changes") : (language === "ur" ? "بل محفوظ کریں" : "Save Invoice")}`}
+                : `${formatCombo(shortcuts["cashier.checkout"])}-${editingSale ? (language === "ur" ? "تبدیلیاں محفوظ کریں" : "Save Changes") : (language === "ur" ? "محفوظ کریں" : "Save Invoice")}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => keyActionsRef.current.saveAndPrint()}
+              disabled={cart.length === 0 || !canCheckout || isPending}
+              className="rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {`${formatCombo(shortcuts["cashier.saveAndPrint"])}-${language === "ur" ? "محفوظ اور پرنٹ" : "Save & Print"}`}
             </button>
           </div>
         </div>
@@ -2609,6 +2488,13 @@ export function CashierClient({
       )}
       </>
       )}
+      <PrintFormatDialog
+        open={!!printAsk}
+        onClose={() => setPrintAsk(null)}
+        onChoose={choosePrintFormat}
+        ur={language === "ur"}
+        title={printAsk?.kind === "checkout" ? (language === "ur" ? "بل محفوظ اور پرنٹ — کون سا پرنٹ؟" : "Save & print — which print?") : undefined}
+      />
     </div>
   );
 }

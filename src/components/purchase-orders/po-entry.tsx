@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { WifiOff, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
+import { PrintFormatDialog } from "@/components/print/print-format-dialog";
+import type { PrintFormat } from "@/lib/invoice-document";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { withUrduMeaning } from "@/lib/urdu-glossary";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
@@ -76,7 +78,8 @@ export function PurchaseEntry({
   onSupplierChange: (id: string) => void;
   lines: PurchaseEntryLine[];
   onLinesChange: (update: (prev: PurchaseEntryLine[]) => PurchaseEntryLine[]) => void;
-  onSave: () => void;
+  /** Save; with a print format the purchase is printed too (F8 Save & Print). */
+  onSave: (printFormat?: PrintFormat) => void;
   onCancel: () => void;
   isPending: boolean;
   error: string | null;
@@ -88,6 +91,7 @@ export function PurchaseEntry({
   const shortcuts = useShortcutBindings();
   const [expanded, toggleExpanded] = useFocusMode();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [askPrint, setAskPrint] = useState(false);
   // The purchase screen always opens expanded (no side menu). F7 still shows the menu for this visit.
   useEffect(() => { setFocusMode(true); }, []);
   const todayLabel = useSyncExternalStore(noSubscribe, todayDdMmYyyy, () => "");
@@ -213,10 +217,11 @@ export function PurchaseEntry({
   useEffect(() => { visibleLinesCountRef.current = visibleLines.length; });
 
   // Latest versions of the actions for the key listener
-  const actionsRef = useRef({ save: onSave, cancel: onCancel, removeActive: () => {}, changeCost: () => {} });
+  const actionsRef = useRef({ save: () => onSave(), saveAndPrint: () => {}, cancel: onCancel, removeActive: () => {}, changeCost: () => {} });
   useEffect(() => {
     actionsRef.current = {
-      save: onSave,
+      save: () => onSave(),
+      saveAndPrint: () => { if (!isPending && visibleLines.length > 0 && supplierId) setAskPrint(true); },
       cancel: onCancel,
       removeActive: () => { if (activeLine && !isPending) removeLine(activeLine.productId); },
       changeCost: () => { if (activeLine) focusField(costRefs.current[activeLine.productId]); },
@@ -237,6 +242,7 @@ export function PurchaseEntry({
       };
       const actions = actionsRef.current;
       if (matchesCombo(event, shortcuts["po.save"])) run(actions.save);
+      else if (matchesCombo(event, shortcuts["po.saveAndPrint"])) run(actions.saveAndPrint);
       else if (matchesCombo(event, shortcuts["po.help"])) run(() => setHelpOpen(true));
       else if (matchesCombo(event, shortcuts["po.expand"])) run(toggleExpanded);
       else if (matchesCombo(event, shortcuts["po.supplier"])) run(openSupplierPicker);
@@ -595,17 +601,32 @@ export function PurchaseEntry({
             ))}
             <button
               type="button"
-              onClick={onSave}
+              onClick={() => onSave()}
               disabled={isPending || visibleLines.length === 0 || !supplierId}
-              className="ml-auto rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="ml-auto rounded-lg border border-emerald-600 px-4 py-1 font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
             >
               {formatCombo(shortcuts["po.save"])}-{saveLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAskPrint(true)}
+              disabled={isPending || visibleLines.length === 0 || !supplierId}
+              className="rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {formatCombo(shortcuts["po.saveAndPrint"])}-{ur ? "محفوظ اور پرنٹ" : "Save & Print"}
             </button>
           </div>
         </div>
       </fieldset>
 
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} page={PURCHASE_PAGE} />
+      <PrintFormatDialog
+        open={askPrint}
+        onClose={() => setAskPrint(false)}
+        onChoose={(format) => { setAskPrint(false); onSave(format); }}
+        ur={ur}
+        title={ur ? "خریداری محفوظ اور پرنٹ — کون سا پرنٹ؟" : "Save & print — which print?"}
+      />
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import { getCurrentOrganizationBranding } from "@/lib/actions/organization-settings";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
-import { FileText, Zap, Download, Search, Plus, Trash2, ChevronDown, ChevronRight, Filter, Truck, Pencil, Keyboard, ClipboardList, PackageCheck, ArrowRight } from "lucide-react";
+import { FileText, Zap, Download, Printer, Search, Plus, Trash2, ChevronDown, ChevronRight, Filter, Truck, Pencil, Keyboard, ClipboardList, PackageCheck, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -39,6 +39,9 @@ import {
 } from "@/lib/offline-storage";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { PurchaseEntry } from "@/components/purchase-orders/po-entry";
+import { PrintFormatDialog } from "@/components/print/print-format-dialog";
+import type { PrintFormat } from "@/lib/invoice-document";
+import { openPrintWindow, printDocInWindow, purchaseAsInvoice, type PrintablePurchase } from "@/lib/print-docs";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
 import { PURCHASE_PAGE, formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
 import { useFocusMode } from "@/lib/focus-mode";
@@ -117,6 +120,7 @@ export function PurchaseOrdersClient({
 
   // Delete PO state
   const [deleteConfirmPO, setDeleteConfirmPO] = useState<PurchaseOrder | null>(null);
+  const [printPO, setPrintPO] = useState<PurchaseOrder | null>(null);
 
   // Keys on the purchase list (the entry screen has its own)
   const shortcuts = useShortcutBindings();
@@ -170,6 +174,17 @@ export function PurchaseOrdersClient({
       }
     });
   };
+
+  /** Print a purchase as Thermal (80 mm) or A4 into a window opened during the click / key press. */
+  async function printPurchase(po: PrintablePurchase, format: PrintFormat, popup: Window | null) {
+    if (!popup || popup.closed) {
+      setFeedback({ type: "error", message: language === "ur" ? "پرنٹ ونڈو نہیں کھلی — اس سائٹ کے لیے pop-ups کی اجازت دیں۔" : "The print window did not open — allow pop-ups for this site." });
+      return;
+    }
+    let branding: { name: string; address?: string | null; phone?: string | null; logoUrl?: string | null } = { name: "" };
+    try { branding = await getCurrentOrganizationBranding(); } catch { /* print without the shop header */ }
+    await printDocInWindow(popup, purchaseAsInvoice(po), branding, format, language === "ur");
+  }
 
   const handleDownloadPDF = (po: PurchaseOrder) => {
     Promise.all([
@@ -255,28 +270,36 @@ export function PurchaseOrdersClient({
     setCreateError(null);
   }
 
-  function handleCreateSubmit() {
+  function handleCreateSubmit(printFormat?: PrintFormat) {
     if (isPending) return;
     setCreateError(null);
 
     if (!selectedSupplierId) { setCreateError("Please select a supplier."); return; }
     const validLines = lineItems.filter((l) => l.productId && l.quantity > 0 && l.cost >= 0);
     if (validLines.length === 0) { setCreateError("Add at least one line item with a product and quantity."); return; }
+    if (editingPO && !isOnline) {
+      setCreateError(language === "ur" ? "PO میں تبدیلی کے لیے انٹرنیٹ ضروری ہے۔" : "You need to be online to edit a purchase order.");
+      return;
+    }
+    // Reserve the print window during the key press / click, before saving
+    const printWindow = printFormat ? openPrintWindow(printFormat) : null;
+    if (printFormat && !printWindow) {
+      setCreateError(language === "ur" ? "اس سائٹ کے لیے pop-ups کی اجازت دیں، پھر دوبارہ کوشش کریں۔ خریداری محفوظ نہیں ہوئی۔" : "Allow pop-ups for this site, then try again. The purchase has not been saved.");
+      return;
+    }
 
     // ── Edit an existing PO ───────────────────────────────────────────────
     if (editingPO) {
-      if (!isOnline) {
-        setCreateError(language === "ur" ? "PO میں تبدیلی کے لیے انٹرنیٹ ضروری ہے۔" : "You need to be online to edit a purchase order.");
-        return;
-      }
       const po = editingPO;
       startTransition(async () => {
         const result = await updatePurchaseOrderForCurrentOrganization(po.id, selectedSupplierId, validLines);
         if (result.error || !result.purchaseOrder) {
+          printWindow?.close();
           setCreateError(result.error ?? "Failed to update purchase order.");
           return;
         }
         const updated = result.purchaseOrder as PurchaseOrder;
+        if (printFormat) void printPurchase(updated, printFormat, printWindow);
         setPurchaseOrders((prev) => prev.map((p) => (p.id === po.id ? updated : p)));
         setCreateOpen(false);
         setEditingPO(null);
@@ -320,6 +343,7 @@ export function PurchaseOrdersClient({
       };
 
       setPurchaseOrders((prev) => [tempPO, ...prev]);
+      if (printFormat) void printPurchase(tempPO, printFormat, printWindow);
       setCreateOpen(false);
       setLineItems([]);
       setSelectedSupplierId("");
@@ -335,11 +359,14 @@ export function PurchaseOrdersClient({
     // ── Online path ───────────────────────────────────────────────────────
     startTransition(async () => {
       try {
-        await generatePurchaseOrder(organizationId, selectedSupplierId, validLines);
+        const created = await generatePurchaseOrder(organizationId, selectedSupplierId, validLines);
         setCreateOpen(false);
         setFeedback({ type: "success", message: "Purchase recorded. Stock updated." });
+        // Print first: reloading this page would stop the print window being filled
+        if (printFormat) await printPurchase(created as unknown as PrintablePurchase, printFormat, printWindow);
         window.location.reload();
       } catch (err) {
+        printWindow?.close();
         setCreateError(err instanceof Error ? err.message : "Failed to create purchase order.");
       }
     });
@@ -600,6 +627,14 @@ export function PurchaseOrdersClient({
                         </button>
                       )}
                       <button
+                        onClick={() => setPrintPO(po)}
+                        title={language === "ur" ? "پرنٹ — تھرمل یا A4" : "Print — Thermal or A4"}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        {language === "ur" ? "پرنٹ" : "Print"}
+                      </button>
+                      <button
                         onClick={() => handleDownloadPDF(po)}
                         className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
                       >
@@ -672,6 +707,17 @@ export function PurchaseOrdersClient({
       )}
 
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} page={PURCHASE_PAGE} />
+      <PrintFormatDialog
+        open={!!printPO}
+        onClose={() => setPrintPO(null)}
+        onChoose={(format) => {
+          const po = printPO;
+          setPrintPO(null);
+          if (po) void printPurchase(po, format, openPrintWindow(format));
+        }}
+        ur={language === "ur"}
+        title={printPO ? `${language === "ur" ? "پرنٹ" : "Print"} ${printPO.poNumber} — ${language === "ur" ? "کون سا پرنٹ؟" : "which print?"}` : undefined}
+      />
 
       {/* ── Delete PO Confirmation ───────────────────────────────────── */}
       <Dialog open={!!deleteConfirmPO} onOpenChange={(open) => { if (!open) setDeleteConfirmPO(null); }}>
