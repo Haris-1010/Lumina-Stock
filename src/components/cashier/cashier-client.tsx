@@ -1969,7 +1969,7 @@ export function CashierClient({
         <div
           ref={cartSectionRef}
           tabIndex={-1}
-          className="relative flex min-h-[calc(100dvh-120px)] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white text-sm text-zinc-900 shadow-sm outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          className="relative flex min-h-[calc(100dvh-7rem)] flex-col md:min-h-[calc(100dvh-2rem)] overflow-hidden rounded-xl border border-zinc-200 bg-white text-sm text-zinc-900 shadow-sm outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
         >
           {/* ── Top bar: last bill · title · date · bills in memory ── */}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-emerald-700 px-3 py-1.5 text-white">

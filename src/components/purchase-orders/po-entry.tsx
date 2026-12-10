@@ -271,7 +271,7 @@ export function PurchaseEntry({
   const gridColumns = "minmax(220px,1fr) 120px 90px 140px";
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-po-entry>
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">{error}</div>
       )}
@@ -281,7 +281,7 @@ export function PurchaseEntry({
         <div
           ref={linesRef}
           tabIndex={-1}
-          className="relative flex min-h-[calc(100dvh-120px)] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white text-sm text-zinc-900 shadow-sm outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          className="relative flex min-h-[calc(100dvh-7rem)] flex-col md:min-h-[calc(100dvh-2rem)] overflow-hidden rounded-xl border border-zinc-200 bg-white text-sm text-zinc-900 shadow-sm outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
         >
           {/* ── Top bar ── */}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-emerald-700 px-3 py-1.5 text-white">

@@ -51,7 +51,8 @@ export default async function PurchaseOrdersPage({
   );
 
   return (
-    <div className="space-y-6">
+    // While a purchase is being entered, its own Purchase Invoice bar replaces this heading
+    <div className="space-y-6 [&:has([data-po-entry])>*]:mt-0 [&:has([data-po-entry])>div:first-child]:hidden">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">{t("purchaseOrders.title")}</h1>
