@@ -83,10 +83,11 @@ export async function printDocInWindow(
   branding: InvoiceBranding,
   format: PrintFormat,
   ur: boolean,
+  showHeader: boolean,
   onDone?: () => void
 ) {
   popup.document.open();
-  popup.document.write(invoicePrintHtml(doc, branding, format, ur));
+  popup.document.write(invoicePrintHtml(doc, branding, format, ur, showHeader));
   popup.document.close();
   popup.onafterprint = () => {
     popup.close();

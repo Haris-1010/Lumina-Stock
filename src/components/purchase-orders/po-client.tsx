@@ -176,14 +176,14 @@ export function PurchaseOrdersClient({
   };
 
   /** Print a purchase as Thermal (80 mm) or A4 into a window opened during the click / key press. */
-  async function printPurchase(po: PrintablePurchase, format: PrintFormat, popup: Window | null) {
+  async function printPurchase(po: PrintablePurchase, format: PrintFormat, showHeader: boolean, popup: Window | null) {
     if (!popup || popup.closed) {
       setFeedback({ type: "error", message: language === "ur" ? "پرنٹ ونڈو نہیں کھلی — اس سائٹ کے لیے pop-ups کی اجازت دیں۔" : "The print window did not open — allow pop-ups for this site." });
       return;
     }
     let branding: { name: string; address?: string | null; phone?: string | null; logoUrl?: string | null } = { name: "" };
     try { branding = await getCurrentOrganizationBranding(); } catch { /* print without the shop header */ }
-    await printDocInWindow(popup, purchaseAsInvoice(po), branding, format, language === "ur");
+    await printDocInWindow(popup, purchaseAsInvoice(po), branding, format, language === "ur", showHeader);
   }
 
   const handleDownloadPDF = (po: PurchaseOrder) => {
@@ -270,7 +270,8 @@ export function PurchaseOrdersClient({
     setCreateError(null);
   }
 
-  function handleCreateSubmit(printFormat?: PrintFormat) {
+  function handleCreateSubmit(print?: { format: PrintFormat; showHeader: boolean }) {
+    const printFormat = print?.format;
     if (isPending) return;
     setCreateError(null);
 
@@ -299,7 +300,7 @@ export function PurchaseOrdersClient({
           return;
         }
         const updated = result.purchaseOrder as PurchaseOrder;
-        if (printFormat) void printPurchase(updated, printFormat, printWindow);
+        if (print) void printPurchase(updated, print.format, print.showHeader, printWindow);
         setPurchaseOrders((prev) => prev.map((p) => (p.id === po.id ? updated : p)));
         setCreateOpen(false);
         setEditingPO(null);
@@ -343,7 +344,7 @@ export function PurchaseOrdersClient({
       };
 
       setPurchaseOrders((prev) => [tempPO, ...prev]);
-      if (printFormat) void printPurchase(tempPO, printFormat, printWindow);
+      if (print) void printPurchase(tempPO, print.format, print.showHeader, printWindow);
       setCreateOpen(false);
       setLineItems([]);
       setSelectedSupplierId("");
@@ -363,7 +364,7 @@ export function PurchaseOrdersClient({
         setCreateOpen(false);
         setFeedback({ type: "success", message: "Purchase recorded. Stock updated." });
         // Print first: reloading this page would stop the print window being filled
-        if (printFormat) await printPurchase(created as unknown as PrintablePurchase, printFormat, printWindow);
+        if (print) await printPurchase(created as unknown as PrintablePurchase, print.format, print.showHeader, printWindow);
         window.location.reload();
       } catch (err) {
         printWindow?.close();
@@ -710,10 +711,10 @@ export function PurchaseOrdersClient({
       <PrintFormatDialog
         open={!!printPO}
         onClose={() => setPrintPO(null)}
-        onChoose={(format) => {
+        onChoose={(format, showHeader) => {
           const po = printPO;
           setPrintPO(null);
-          if (po) void printPurchase(po, format, openPrintWindow(format));
+          if (po) void printPurchase(po, format, showHeader, openPrintWindow(format));
         }}
         ur={language === "ur"}
         title={printPO ? `${language === "ur" ? "پرنٹ" : "Print"} ${printPO.poNumber} — ${language === "ur" ? "کون سا پرنٹ؟" : "which print?"}` : undefined}

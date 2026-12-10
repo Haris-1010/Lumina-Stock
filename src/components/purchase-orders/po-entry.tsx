@@ -79,7 +79,7 @@ export function PurchaseEntry({
   lines: PurchaseEntryLine[];
   onLinesChange: (update: (prev: PurchaseEntryLine[]) => PurchaseEntryLine[]) => void;
   /** Save; with a print format the purchase is printed too (F8 Save & Print). */
-  onSave: (printFormat?: PrintFormat) => void;
+  onSave: (print?: { format: PrintFormat; showHeader: boolean }) => void;
   onCancel: () => void;
   isPending: boolean;
   error: string | null;
@@ -623,7 +623,7 @@ export function PurchaseEntry({
       <PrintFormatDialog
         open={askPrint}
         onClose={() => setAskPrint(false)}
-        onChoose={(format) => { setAskPrint(false); onSave(format); }}
+        onChoose={(format, showHeader) => { setAskPrint(false); onSave({ format, showHeader }); }}
         ur={ur}
         title={ur ? "خریداری محفوظ اور پرنٹ — کون سا پرنٹ؟" : "Save & print — which print?"}
       />

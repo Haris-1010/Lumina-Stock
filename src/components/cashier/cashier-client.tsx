@@ -1242,7 +1242,8 @@ export function CashierClient({
   }
 
   /** Save the bill. With a print format the bill is printed too (F8 Save & Print); without, only saved (F4). */
-  function handleCheckout(printFormat: PrintFormat | null = null) {
+  function handleCheckout(print: { format: PrintFormat; showHeader: boolean } | null = null) {
+    const printFormat = print?.format ?? null;
     if (checkoutLock.current || isPending) return;
     if (cart.length === 0) {
       setFeedback({ type: "error", message: labels.addAtLeastOne });
@@ -1383,7 +1384,7 @@ export function CashierClient({
             : "Sale saved offline. It will sync automatically when you reconnect.",
       });
       checkoutLock.current = false;
-      if (printFormat) void printReceipt(tempReceipt, printFormat, printWindow);
+      if (print) void printReceipt(tempReceipt, print.format, print.showHeader, printWindow);
       focusField(searchRef.current);
       return;
       } catch {
@@ -1468,7 +1469,7 @@ export function CashierClient({
       } else {
         setFeedback({ type: "success", message: labels.saleSaved });
       }
-      if (printFormat) await printReceipt(completedReceipt, printFormat, printWindow);
+      if (print) await printReceipt(completedReceipt, print.format, print.showHeader, printWindow);
       focusField(searchRef.current);
       } catch {
         printWindow?.close();
@@ -1499,7 +1500,7 @@ export function CashierClient({
   });
 
   /** Print a saved bill as Thermal (80 mm) or A4. `reservedWindow` is opened during the key press. */
-  async function printReceipt(targetReceipt: CashierSaleReceipt, format: PrintFormat, reservedWindow?: Window | null) {
+  async function printReceipt(targetReceipt: CashierSaleReceipt, format: PrintFormat, showHeader: boolean, reservedWindow?: Window | null) {
     const popup = reservedWindow ?? openPrintWindow(format);
     if (!popup || popup.closed) {
       setFeedback({ type: "error", message: language === "ur" ? "پرنٹ ونڈو نہیں کھلی — اس سائٹ کے لیے pop-ups کی اجازت دیں۔" : "The print window did not open — allow pop-ups for this site. The bill is saved; print it again from Sales History." });
@@ -1510,18 +1511,18 @@ export function CashierClient({
       try { branding = await getCurrentOrganizationBranding(); }
       catch { /* Use branding already loaded with the page. */ }
     }
-    await printDocInWindow(popup, saleReceiptAsInvoice(targetReceipt), branding, format, language === "ur", () => {
+    await printDocInWindow(popup, saleReceiptAsInvoice(targetReceipt), branding, format, language === "ur", showHeader, () => {
       if (mode === "pos") focusField(searchRef.current);
     });
   }
 
   /** Which print? dialog: for saving the current bill (F8) or reprinting a saved one */
-  function choosePrintFormat(format: PrintFormat) {
+  function choosePrintFormat(format: PrintFormat, showHeader: boolean) {
     const ask = printAsk;
     setPrintAsk(null);
     if (!ask) return;
-    if (ask.kind === "checkout") handleCheckout(format);
-    else void printReceipt(ask.receipt, format, openPrintWindow(format));
+    if (ask.kind === "checkout") handleCheckout({ format, showHeader });
+    else void printReceipt(ask.receipt, format, showHeader, openPrintWindow(format));
   }
 
   return (

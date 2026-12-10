@@ -18,6 +18,17 @@ export interface InvoiceBranding {
 
 const PRINT_FORMAT_KEY = "lumina.invoicePrintFormat";
 
+const PRINT_HEADER_KEY = "lumina.printStoreHeader";
+
+/** Print the store name / logo / address on top? Remembered on this computer (default yes). */
+export function getLastShowHeader(): boolean {
+  try { return window.localStorage.getItem(PRINT_HEADER_KEY) !== "0"; } catch { return true; }
+}
+
+export function rememberShowHeader(show: boolean) {
+  try { window.localStorage.setItem(PRINT_HEADER_KEY, show ? "1" : "0"); } catch { /* not important */ }
+}
+
 export function getLastPrintFormat(): PrintFormat | null {
   try {
     const v = window.localStorage.getItem(PRINT_FORMAT_KEY);
@@ -69,12 +80,12 @@ function totalsOf(d: InvoiceDetails) {
   return { subtotal, discount, tax };
 }
 
-/** Full HTML document for the print window. */
-export function invoicePrintHtml(d: InvoiceDetails, b: InvoiceBranding, format: PrintFormat, ur: boolean) {
-  return format === "thermal" ? thermalHtml(d, b, ur) : a4Html(d, b, ur);
+/** Full HTML document for the print window. `showHeader: false` leaves out the store name, logo, address and phone. */
+export function invoicePrintHtml(d: InvoiceDetails, b: InvoiceBranding, format: PrintFormat, ur: boolean, showHeader = true) {
+  return format === "thermal" ? thermalHtml(d, b, ur, showHeader) : a4Html(d, b, ur, showHeader);
 }
 
-function a4Html(d: InvoiceDetails, b: InvoiceBranding, ur: boolean) {
+function a4Html(d: InvoiceDetails, b: InvoiceBranding, ur: boolean, showHeader = true) {
   const { subtotal, discount, tax } = totalsOf(d);
   const party = partyOf(d);
   const orderRef = d.salesOrderNumber || d.purchaseOrderNumber;
@@ -131,10 +142,10 @@ function a4Html(d: InvoiceDetails, b: InvoiceBranding, ur: boolean) {
 <div class="wrap">
   <div class="head">
     <div>
-      ${logo}
+      ${showHeader ? `${logo}
       <div class="org">${esc(b.name)}</div>
       ${b.address ? `<div class="muted">${esc(b.address)}</div>` : ""}
-      ${b.phone ? `<div class="muted">${esc(b.phone)}</div>` : ""}
+      ${b.phone ? `<div class="muted">${esc(b.phone)}</div>` : ""}` : ""}
     </div>
     <div class="doc">
       <h1>${d.type === "PURCHASE" ? (ur ? "خریداری انوائس" : "PURCHASE INVOICE") : (ur ? "انوائس" : "INVOICE")}</h1>
@@ -173,7 +184,7 @@ function a4Html(d: InvoiceDetails, b: InvoiceBranding, ur: boolean) {
 </html>`;
 }
 
-function thermalHtml(d: InvoiceDetails, b: InvoiceBranding, ur: boolean) {
+function thermalHtml(d: InvoiceDetails, b: InvoiceBranding, ur: boolean, showHeader = true) {
   const { subtotal, discount, tax } = totalsOf(d);
   const party = partyOf(d);
   const rows = d.items.map((item) => `
@@ -206,13 +217,13 @@ function thermalHtml(d: InvoiceDetails, b: InvoiceBranding, ur: boolean) {
 </style>
 </head>
 <body>
-  <div class="center">
+  ${showHeader ? `<div class="center">
     ${b.logoUrl ? `<img src="${esc(b.logoUrl)}" alt="" />` : ""}
     <div class="org">${esc(b.name)}</div>
     ${b.address ? `<div class="small">${esc(b.address)}</div>` : ""}
     ${b.phone ? `<div class="small">${esc(b.phone)}</div>` : ""}
   </div>
-  <hr />
+  <hr />` : ""}
   <div class="center b">${d.type === "PURCHASE" ? (ur ? "خریداری انوائس" : "PURCHASE INVOICE") : (ur ? "انوائس" : "INVOICE")}</div>
   <div class="row small"><span>${ur ? "نمبر" : "No."}</span><span class="b">${esc(d.invoiceNumber)}</span></div>
   <div class="row small"><span>${ur ? "تاریخ" : "Date"}</span><span>${shortDate(d.issueDate)}</span></div>
