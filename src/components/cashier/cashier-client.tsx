@@ -297,7 +297,7 @@ export function CashierClient({
 
   // Information the customer should not see on the screen — hidden until the cashier presses its key
   const [showProfit, setShowProfit] = useState(false);
-  const [showCost, setShowCost] = useState(false);
+  const [showInfoRow, setShowInfoRow] = useState(false);
   const [showPrevious, setShowPrevious] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [expanded, toggleExpanded] = useFocusMode();
@@ -390,7 +390,7 @@ export function CashierClient({
       else if (matchesCombo(event, shortcuts["cashier.changeRate"])) run(actions.changeRate);
       else if (matchesCombo(event, shortcuts["cashier.paidNow"])) run(() => focusField(paidNowRef.current));
       else if (matchesCombo(event, shortcuts["cashier.showProfit"])) run(() => setShowProfit((v) => !v));
-      else if (matchesCombo(event, shortcuts["cashier.showCost"])) run(() => setShowCost((v) => !v));
+      else if (matchesCombo(event, shortcuts["cashier.infoRow"])) run(() => setShowInfoRow((v) => !v));
       else if (matchesCombo(event, shortcuts["cashier.showPrevious"])) run(() => setShowPrevious((v) => !v));
     };
     document.addEventListener("keydown", onKey);
@@ -2045,40 +2045,8 @@ export function CashierClient({
           {/* ── Line being worked on ── */}
           <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-x-3 border-b border-zinc-200 bg-zinc-50 px-3 py-0.5 font-semibold dark:border-zinc-700 dark:bg-zinc-800/60">
             <span className="truncate uppercase">{activeLine ? withUrduMeaning(activeLine.name, language) : ""}</span>
-            {activeLine && (showCost || showProfit) && (
+            {activeLine && showProfit && (
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
-                {showCost && <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت" : "Cost of this item"}>
-                  <span className="text-amber-600">{language === "ur" ? "لاگت" : "COST"}</span>
-                  {canEditInventory ? (
-                    <Input
-                      type="number"
-                      min="0"
-                      step="1"
-                      tabIndex={-1}
-                      value={costDrafts[activeLine.productId] ?? String(activeLine.costPrice)}
-                      onFocus={(event) => event.currentTarget.select()}
-                      onChange={(event) => setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: event.target.value }))}
-                      onBlur={() => commitCostDraft(activeLine.productId)}
-                      onKeyDown={(event) => {
-                        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-                          // Arrow keys move to the next whole rupee and drop any paisa (629.88 ↑ → 630, not 629.89)
-                          event.preventDefault();
-                          const next = stepWholeRupee(costDrafts[activeLine.productId] ?? activeLine.costPrice, event.key);
-                          setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: String(next) }));
-                        }
-                        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
-                        if (event.key === "Escape") { setCostDrafts((prev) => { const next = { ...prev }; delete next[activeLine.productId]; return next; }); }
-                      }}
-                      disabled={savingCostId === activeLine.productId}
-                      className={cn(DOS_INPUT, "h-5 w-20 text-xs")}
-                      aria-label={`Cost price per unit of ${activeLine.name}`}
-                      title={language === "ur" ? "فی یونٹ لاگت — تبدیل کریں تو انوینٹری میں بھی محفوظ ہو گی" : "Cost per unit — change it here and it is saved to Inventory too"}
-                    />
-                  ) : (
-                    <span>{formatMoney(activeLine.costPrice)}</span>
-                  )}
-                  {activeLine.quantity !== 1 && <span>= {formatMoney(activeLineCost)}</span>}
-                </span>}
                 {showProfit && <>
                   <span title={language === "ur" ? "اس آئٹم کا منافع" : "Profit on this item"}>
                     <span className="text-amber-600">{language === "ur" ? "منافع" : "PROFIT"}</span>{" "}
@@ -2445,19 +2413,8 @@ export function CashierClient({
             )}
           </div>
 
-          {/* ── Customer's last purchase of this item (Alt+L) ── */}
-          <div className="flex min-h-[24px] flex-wrap items-center gap-x-4 border-t border-dashed border-zinc-300 dark:border-zinc-600 px-3 py-0.5">
-            {showPrevious && activeLine && selectedCustomer && activeLine.productId in previousPrices ? (
-              <>
-                <span className="text-amber-600">{language === "ur" ? "پچھلی بار" : "LAST SALE"}</span>
-                <span>{previousPriceDates[activeLine.productId] ? formatShortDate(previousPriceDates[activeLine.productId]) : ""}</span>
-                <span className="rounded bg-emerald-100 px-1.5 font-semibold dark:bg-emerald-900/40">{formatMoney(previousPrices[activeLine.productId])}</span>
-              </>
-            ) : null}
-          </div>
-
           {/* ── Totals ── */}
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-amber-100 px-3 py-1.5 font-bold text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-amber-100 px-3 py-1.5 font-bold text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
             <span>GROSS= <span className="text-zinc-900 dark:text-zinc-100">{formatMoney(grossTotal)}</span></span>
             <span>DISC= <span className="text-zinc-900 dark:text-zinc-100">{formatMoney(totalDiscount)}</span></span>
             <span>{language === "ur" ? "آئٹم" : "ITEMS"}= <span className="text-zinc-900 dark:text-zinc-100">{cart.length}</span></span>
@@ -2506,18 +2463,77 @@ export function CashierClient({
             </div>
           )}
 
-          {/* ── Pack · stock of the current line ── */}
-          <div className="flex flex-wrap items-center justify-between gap-x-6 bg-zinc-100 px-3 py-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+          {/* ── Notices that must always show ── */}
+          {(!canCheckout || !isOnline) && (
+            <div className="flex flex-wrap items-center gap-x-6 bg-amber-50 px-3 py-0.5 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              {!canCheckout && <span className="font-bold text-red-600">{labels.noCheckoutPermission}</span>}
+              {!isOnline && (
+                <span className="flex items-center gap-1 font-bold">
+                  <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                  {language === "ur" ? "آف لائن — بعد میں sync ہو گی" : "OFFLINE — will sync later"}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* ── Info row of the current line: pack · cost · customer's last sale · stock (hidden until its key) ── */}
+          {showInfoRow && (
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-zinc-100 px-3 py-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
             <span>Pack: {activeLine ? (activeLine.saleUnit === "KG" ? "KG" : language === "ur" ? "عدد" : "UNIT") : ""}</span>
-            {!canCheckout && <span className="font-bold text-red-600">{labels.noCheckoutPermission}</span>}
-            {!isOnline && (
-              <span className="flex items-center gap-1 font-bold">
-                <WifiOff className="h-3.5 w-3.5 shrink-0" />
-                {language === "ur" ? "آف لائن — بعد میں sync ہو گی" : "OFFLINE — will sync later"}
+            {activeLine && (
+                <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت" : "Cost of this item"}>
+                  <span>{language === "ur" ? "لاگت:" : "Cost:"}</span>
+                  {canEditInventory ? (
+                    <Input
+                      type="number"
+                      min="0"
+                      step="1"
+                      tabIndex={-1}
+                      value={costDrafts[activeLine.productId] ?? String(activeLine.costPrice)}
+                      onFocus={(event) => event.currentTarget.select()}
+                      onChange={(event) => setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: event.target.value }))}
+                      onBlur={() => commitCostDraft(activeLine.productId)}
+                      onKeyDown={(event) => {
+                        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                          // Arrow keys move to the next whole rupee and drop any paisa (629.88 ↑ → 630, not 629.89)
+                          event.preventDefault();
+                          const next = stepWholeRupee(costDrafts[activeLine.productId] ?? activeLine.costPrice, event.key);
+                          setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: String(next) }));
+                        }
+                        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+                        if (event.key === "Escape") { setCostDrafts((prev) => { const next = { ...prev }; delete next[activeLine.productId]; return next; }); }
+                      }}
+                      disabled={savingCostId === activeLine.productId}
+                      className={cn(DOS_INPUT, "h-6 w-24 text-right")}
+                      aria-label={`Cost price per unit of ${activeLine.name}`}
+                      title={language === "ur" ? "فی یونٹ لاگت — تبدیل کریں تو انوینٹری میں بھی محفوظ ہو گی" : "Cost per unit — change it here and it is saved to Inventory too"}
+                    />
+                  ) : (
+                    <span>{formatMoney(activeLine.costPrice)}</span>
+                  )}
+                  {activeLine.quantity !== 1 && <span>= {formatMoney(activeLineCost)}</span>}
+                </span>
+            )}
+            {activeLine && (
+              <span title={language === "ur" ? "اس کسٹمر کو یہ آئٹم پچھلی دفعہ" : "What this customer paid for this item last time"}>
+                {language === "ur" ? "پچھلی دفعہ:" : "Last sold:"}{" "}
+                {!selectedCustomer ? (
+                  <span className="text-zinc-500">{language === "ur" ? "کسٹمر منتخب نہیں" : "no customer selected"}</span>
+                ) : activeLine.productId in previousPrices ? (
+                  <>
+                    <span className="font-bold">{formatMoney(previousPrices[activeLine.productId])}</span>
+                    {previousPriceDates[activeLine.productId] && (
+                      <> {language === "ur" ? "بتاریخ" : "on"} <span className="font-bold">{formatShortDate(previousPriceDates[activeLine.productId])}</span></>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-zinc-500">{language === "ur" ? "پہلی دفعہ" : "first time"}</span>
+                )}
               </span>
             )}
-            <span>{language === "ur" ? "دستیاب اسٹاک" : "Stock Available"} --&gt; <span className="font-bold">{activeLineStockLeft ?? ""}</span></span>
+            <span>{language === "ur" ? "دستیاب اسٹاک" : "Stock Available"} ⟶ <span className="font-bold">{activeLineStockLeft ?? ""}</span></span>
           </div>
+          )}
 
           {/* ── Function keys ── */}
           <div className="flex flex-wrap items-center gap-x-1 border-t border-zinc-200 bg-zinc-50 px-1 py-1 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">

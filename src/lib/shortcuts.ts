@@ -17,7 +17,7 @@ export type ShortcutId =
   | "cashier.changeRate"
   | "cashier.paidNow"
   | "cashier.showProfit"
-  | "cashier.showCost"
+  | "cashier.infoRow"
   | "cashier.showPrevious"
   | "cashier.expand"
   | "po.help"
@@ -57,7 +57,7 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "cashier.changeRate", page: SALE_PAGE, label: { en: "Change rate of the selected line", ur: "منتخب لائن کا ریٹ تبدیل کریں" }, defaultCombo: "Alt+C" },
   { id: "cashier.paidNow", page: SALE_PAGE, label: { en: "Go to amount paid now", ur: "ادا شدہ رقم پر جائیں" }, defaultCombo: "Alt+A" },
   { id: "cashier.showProfit", page: SALE_PAGE, label: { en: "Show / hide profit", ur: "منافع دکھائیں / چھپائیں" }, defaultCombo: "Alt+P" },
-  { id: "cashier.showCost", page: SALE_PAGE, label: { en: "Show / hide cost price", ur: "لاگت دکھائیں / چھپائیں" }, defaultCombo: "Alt+N" },
+  { id: "cashier.infoRow", page: SALE_PAGE, label: { en: "Show / hide info row (pack, cost, customer's last rate & date, stock)", ur: "معلومات کی لائن دکھائیں / چھپائیں (پیک، لاگت، پچھلا ریٹ اور تاریخ، اسٹاک)" }, defaultCombo: "Alt+I" },
   { id: "cashier.showPrevious", page: SALE_PAGE, label: { en: "Show / hide customer's last rate", ur: "کسٹمر کا پچھلا ریٹ دکھائیں / چھپائیں" }, defaultCombo: "Alt+L" },
 
   { id: "po.help", page: PURCHASE_PAGE, label: { en: "Show all keys (this list)", ur: "تمام کیز دکھائیں" }, defaultCombo: "F1" },
@@ -73,7 +73,7 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
   { page: SALE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
   { page: SALE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / customer list", ur: "پروڈکٹ / کسٹمر لسٹ میں اوپر نیچے" } },
   { page: SALE_PAGE, keys: "Enter", label: { en: "Add the highlighted product (or create a new one if nothing matches)", ur: "منتخب پروڈکٹ شامل کریں (یا نئی بنائیں اگر کچھ نہ ملے)" } },
-  { page: SALE_PAGE, keys: "Enter", label: { en: "In a cart line: Price → Qty → Discount → done", ur: "کارٹ لائن میں: قیمت ← مقدار ← ڈسکاؤنٹ ← مکمل" } },
+  { page: SALE_PAGE, keys: "Enter", label: { en: "In a cart line: Price → Qty → Discount → new line", ur: "کارٹ لائن میں: قیمت ← مقدار ← ڈسکاؤنٹ ← نئی لائن" } },
   { page: SALE_PAGE, keys: "Ctrl + Enter", label: { en: "Save bill & print (same as F4)", ur: "بل محفوظ اور پرنٹ (F4 کی طرح)" } },
   { page: SALE_PAGE, keys: "Esc", label: { en: "Close the list / cancel a cost change", ur: "لسٹ بند کریں / لاگت کی تبدیلی منسوخ" } },
   { page: PURCHASE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
