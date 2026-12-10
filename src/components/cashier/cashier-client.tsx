@@ -34,6 +34,7 @@ import { SALE_PAGE, formatCombo, matchesCombo, useShortcutBindings } from "@/lib
 import { setFocusMode, useFocusMode } from "@/lib/focus-mode";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
 import { PrintFormatDialog, type PrintChoice } from "@/components/print/print-format-dialog";
+import { SavePrintPanel } from "@/components/print/save-print-panel";
 import type { PrintFormat } from "@/lib/invoice-document";
 import { openPrintWindow, printDocInWindow, saleReceiptAsInvoice } from "@/lib/print-docs";
 import {
@@ -2265,6 +2266,18 @@ export function CashierClient({
             )}
           </div>
 
+          {/* ── F4: save? print? printer? title? — boxes at the bottom of the bill ── */}
+          {printAsk?.kind === "checkout" && (
+            <div className="relative">
+              <SavePrintPanel
+                what="invoice"
+                ur={language === "ur"}
+                onCancel={() => { setPrintAsk(null); focusField(searchRef.current); }}
+                onDone={choosePrintFormat}
+              />
+            </div>
+          )}
+
           {/* ── Totals ── */}
           <div className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-amber-100 px-3 py-1.5 font-bold text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
             <span>GROSS= <span className="text-zinc-900 dark:text-zinc-100">{formatMoney(grossTotal)}</span></span>
@@ -2479,13 +2492,13 @@ export function CashierClient({
       )}
       </>
       )}
+      {/* Reprint from Sales History: printer and title only */}
       <PrintFormatDialog
-        open={!!printAsk}
+        open={printAsk?.kind === "receipt"}
         onClose={() => setPrintAsk(null)}
         onDone={choosePrintFormat}
-        mode={printAsk?.kind === "checkout" ? "save" : "print"}
+        mode="print"
         ur={language === "ur"}
-        title={printAsk?.kind === "checkout" ? (language === "ur" ? "بل محفوظ کریں" : "Save bill") : undefined}
       />
     </div>
   );

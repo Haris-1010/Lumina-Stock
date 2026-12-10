@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { WifiOff, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
-import { PrintFormatDialog, type PrintChoice } from "@/components/print/print-format-dialog";
+import type { PrintChoice } from "@/components/print/print-format-dialog";
+import { SavePrintPanel } from "@/components/print/save-print-panel";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { withUrduMeaning } from "@/lib/urdu-glossary";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
@@ -549,6 +550,18 @@ export function PurchaseEntry({
             )}
           </div>
 
+          {/* ── F4: save? print? printer? title? — boxes at the bottom of the purchase ── */}
+          {askPrint && (
+            <div className="relative">
+              <SavePrintPanel
+                what="purchase"
+                ur={ur}
+                onCancel={() => { setAskPrint(false); focusField(searchRef.current); }}
+                onDone={(print) => { setAskPrint(false); onSave(print ?? undefined); }}
+              />
+            </div>
+          )}
+
           {/* ── Totals ── */}
           <div className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-amber-100 px-3 py-1.5 font-bold text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
             <span>{ur ? "آئٹم" : "ITEMS"}= <span className="text-zinc-900 dark:text-zinc-100">{visibleLines.length}</span></span>
@@ -610,14 +623,6 @@ export function PurchaseEntry({
       </fieldset>
 
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} page={PURCHASE_PAGE} />
-      <PrintFormatDialog
-        open={askPrint}
-        onClose={() => setAskPrint(false)}
-        onDone={(print) => { setAskPrint(false); onSave(print ?? undefined); }}
-        mode="save"
-        ur={ur}
-        title={ur ? "خریداری محفوظ کریں" : "Save purchase"}
-      />
     </div>
   );
 }
