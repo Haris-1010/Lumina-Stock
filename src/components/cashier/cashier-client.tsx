@@ -2,8 +2,8 @@
 
 import { getCurrentOrganizationBranding } from "@/lib/actions/organization-settings";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Clock, Coins, Keyboard, Maximize2, Minimize2, Pause, Play, Plus, Printer, Search, Trash2, Sigma, TrendingUp, User, Wallet, WifiOff, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { Clock, Keyboard, Maximize2, Minimize2, Pause, Play, Plus, Printer, Search, Trash2, TrendingUp, WifiOff, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,7 @@ import {
 } from "@/lib/offline-storage";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { SALE_PAGE, formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
-import { useFocusMode } from "@/lib/focus-mode";
+import { setFocusMode, useFocusMode } from "@/lib/focus-mode";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
 import {
   Dialog,
@@ -105,6 +105,16 @@ function writeHeldBills(key: string, bills: HeldBill[]) {
 /** YYYY-MM-DD in local time, for <input type="date"> */
 function toDateInputValue(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** Compact boxes on the counter-style sale screen. */
+const DOS_INPUT =
+  "h-7 rounded-md bg-white px-1.5 py-0 text-sm shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-zinc-900 dark:focus-visible:ring-emerald-500";
+
+const noSubscribe = () => () => {};
+function todayDdMmYyyy() {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 }
 
 function formatShortDate(value: string | null | undefined) {
@@ -291,6 +301,17 @@ export function CashierClient({
   const [showPrevious, setShowPrevious] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [expanded, toggleExpanded] = useFocusMode();
+  // The sale screen always opens expanded (no side menu). F7 still shows the menu for this visit.
+  useEffect(() => { setFocusMode(true); }, []);
+  // Date on the counter screen — read on the client only, so it is the shop PC's date
+  const todayLabel = useSyncExternalStore(noSubscribe, todayDdMmYyyy, () => "");
+  // "This product has been entered at line N" — shown for a moment when a product is added again
+  const [dupWarning, setDupWarning] = useState<{ productId: string; lineNumber: number; quantity: number } | null>(null);
+  useEffect(() => {
+    if (!dupWarning) return;
+    const timer = setTimeout(() => setDupWarning(null), 2500);
+    return () => clearTimeout(timer);
+  }, [dupWarning]);
 
   // Add a product that isn't in inventory yet, straight from the product search
   const [addProductOpen, setAddProductOpen] = useState(false);
@@ -768,6 +789,8 @@ export function CashierClient({
     ? toMoney(toMoney(activeLine.quantity * activeLine.unitPrice * (1 - activeLine.discountPct / 100)) - activeLineCost)
     : 0;
 
+  const activeLineStockLeft = activeLine ? activeLine.maxStock : null;
+
   // Product · (Previous) · Price · Qty · Disc · Total · remove
   const cartGridColumns = ["minmax(180px,1fr)", ...(showPrevious ? ["110px"] : []), "110px", "80px", "90px", "120px", "32px"].join(" ");
 
@@ -883,6 +906,7 @@ export function CashierClient({
 
     const nextStockUsed = toStockUnits(existing.saleUnit, nextQuantity);
     setFeedback(null);
+    setDupWarning({ productId: product.id, lineNumber: cart.indexOf(existing) + 1, quantity: nextQuantity });
     clearQuantityDraft(product.id);
     setCart((prev) =>
       prev.map((line) =>
@@ -2001,44 +2025,104 @@ export function CashierClient({
       {/* ══════════════ POS TAB ════════════════════════════════════ */}
       {mode === "pos" && (
       <>
-      <fieldset disabled={isPending} className="min-w-0 grid gap-4 xl:gap-6 items-start">
-        {/* ── Customer & Product Picker ─────────────────────────────── */}
-        <div className="min-w-0 grid gap-2.5 md:grid-cols-2 items-start">
-          {/* ── Customer Selector ─────────────────────────────────── */}
-          <div className="h-[84px] space-y-1 rounded-xl border border-zinc-200/70 dark:border-zinc-700/60 bg-zinc-50/60 dark:bg-zinc-800/30 p-2">
-            <p className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              <User className="h-3.5 w-3.5" />
-              {labels.customerLabel}
-            </p>
-            {selectedCustomer && !editingCustomer ? (
-              <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{selectedCustomer.code} · {selectedCustomer.name}</p>
-                  {selectedCustomer.phone && (
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">{selectedCustomer.phone}</p>
+      <fieldset disabled={isPending} className="min-w-0">
+        {/* ══ Classic counter screen (blue, like the old DOS sale invoice) ══ */}
+        <div
+          ref={cartSectionRef}
+          tabIndex={-1}
+          className="relative flex min-h-[calc(100dvh-120px)] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white text-sm text-zinc-900 shadow-sm outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+        >
+          {/* ── Top bar: last bill · title · date · bills in memory ── */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-emerald-700 px-3 py-1.5 text-white">
+            <span>Last#: <span className="font-bold">{saleHistory[0]?.orderNumber ?? "—"}</span></span>
+            <span className="font-bold tracking-wide">{editingSale ? `${language === "ur" ? "بل میں ترمیم" : "Edit Invoice"} ${editingSale.orderNumber}` : (language === "ur" ? "سیل انوائس" : "Sale Invoice")}</span>
+            <span>Date: <span className="rounded bg-white/20 px-1.5 font-semibold">{todayLabel}</span></span>
+            <button type="button" tabIndex={-1} onClick={() => setShowHeldBills((v) => !v)} className="hover:underline" title={language === "ur" ? "میموری میں ہولڈ بل" : "Bills held in memory"}>
+              MEM: {heldBills.length}
+            </button>
+          </div>
+
+          {/* ── Line being worked on ── */}
+          <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-x-3 border-b border-zinc-200 bg-zinc-50 px-3 py-0.5 font-semibold dark:border-zinc-700 dark:bg-zinc-800/60">
+            <span className="truncate uppercase">{activeLine ? withUrduMeaning(activeLine.name, language) : ""}</span>
+            {activeLine && (showCost || showProfit) && (
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
+                {showCost && <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت" : "Cost of this item"}>
+                  <span className="text-amber-600">{language === "ur" ? "لاگت" : "COST"}</span>
+                  {canEditInventory ? (
+                    <Input
+                      type="number"
+                      min="0"
+                      step="1"
+                      tabIndex={-1}
+                      value={costDrafts[activeLine.productId] ?? String(activeLine.costPrice)}
+                      onFocus={(event) => event.currentTarget.select()}
+                      onChange={(event) => setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: event.target.value }))}
+                      onBlur={() => commitCostDraft(activeLine.productId)}
+                      onKeyDown={(event) => {
+                        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                          // Arrow keys move to the next whole rupee and drop any paisa (629.88 ↑ → 630, not 629.89)
+                          event.preventDefault();
+                          const next = stepWholeRupee(costDrafts[activeLine.productId] ?? activeLine.costPrice, event.key);
+                          setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: String(next) }));
+                        }
+                        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+                        if (event.key === "Escape") { setCostDrafts((prev) => { const next = { ...prev }; delete next[activeLine.productId]; return next; }); }
+                      }}
+                      disabled={savingCostId === activeLine.productId}
+                      className={cn(DOS_INPUT, "h-5 w-20 text-xs")}
+                      aria-label={`Cost price per unit of ${activeLine.name}`}
+                      title={language === "ur" ? "فی یونٹ لاگت — تبدیل کریں تو انوینٹری میں بھی محفوظ ہو گی" : "Cost per unit — change it here and it is saved to Inventory too"}
+                    />
+                  ) : (
+                    <span>{formatMoney(activeLine.costPrice)}</span>
                   )}
-                </div>
-                <Link href={`/loans?customer=${selectedCustomer.id}`} title={language === "ur" ? "کھاتہ دیکھیں" : "Open loan record"} className="ml-auto text-right text-sm hover:underline" aria-live="polite"><span className="text-zinc-500">{language === "ur" ? "بقایا" : "Balance"}</span><p className={`font-semibold ${selectedCustomer.balance > 0 ? "text-rose-600 dark:text-rose-400" : ""}`}>{formatMoney(selectedCustomer.balance)}</p></Link>
-                <button
-                  type="button"
-                  onClick={() => { setSelectedCustomer(null); setCustomerSearch(""); }}
-                  className="flex-shrink-0 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors"
-                  aria-label={labels.clearCustomer}
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                  {activeLine.quantity !== 1 && <span>= {formatMoney(activeLineCost)}</span>}
+                </span>}
+                {showProfit && <>
+                  <span title={language === "ur" ? "اس آئٹم کا منافع" : "Profit on this item"}>
+                    <span className="text-amber-600">{language === "ur" ? "منافع" : "PROFIT"}</span>{" "}
+                    <span className={activeLineProfit >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}>{activeLineProfit >= 0 ? "+" : ""}{formatMoney(activeLineProfit)}</span>
+                  </span>
+                  <span title={labels.estimatedProfit}>
+                    <span className="text-amber-600">{language === "ur" ? "کل" : "BILL"}</span>{" "}
+                    <span className={cn("font-bold", estimatedProfit >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>{estimatedProfit >= 0 ? "+" : ""}{formatMoney(estimatedProfit)}</span>
+                  </span>
+                </>}
               </div>
-            ) : (
-              <div
-                className="relative"
-                onBlur={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                    setShowCustomerDropdown(false);
-                  }
-                }}
-              >
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-400 pointer-events-none" />
+            )}
+          </div>
+
+          {/* ── Customer + product search ── */}
+          <div className="grid gap-x-4 gap-y-1 px-3 py-1.5 md:grid-cols-2">
+            {/* Customer */}
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0">{language === "ur" ? "کسٹمر:" : "Customer:"}</span>
+              {selectedCustomer && !editingCustomer ? (
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="shrink-0 rounded bg-zinc-100 px-1.5 font-mono dark:bg-zinc-800">{selectedCustomer.code}</span>
+                  <span className="min-w-0 truncate font-bold uppercase">{selectedCustomer.name}{selectedCustomer.address ? `, ${selectedCustomer.address}` : ""}</span>
+                  <Link href={`/loans?customer=${selectedCustomer.id}`} title={language === "ur" ? "کھاتہ دیکھیں" : "Open loan record"} className="ml-auto shrink-0 text-xs hover:underline" aria-live="polite">
+                    {language === "ur" ? "بقایا" : "Bal"}: <span className={selectedCustomer.balance > 0 ? "font-bold text-rose-600 dark:text-rose-400" : ""}>{formatMoney(selectedCustomer.balance)}</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedCustomer(null); setCustomerSearch(""); }}
+                    className="shrink-0 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                    aria-label={labels.clearCustomer}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <div
+                  className="relative min-w-0 flex-1"
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setShowCustomerDropdown(false);
+                    }
+                  }}
+                >
                   <Input
                     ref={customerSearchRef}
                     aria-label="Search customers"
@@ -2067,257 +2151,204 @@ export function CashierClient({
                         focusField(searchRef.current);
                       }
                     }}
-                    placeholder={labels.customerSearchPlaceholder}
-                    className="pl-9 h-8 text-sm"
+                    placeholder={language === "ur" ? "کاؤنٹر سیل — کسٹمر تلاش کریں" : "COUNTER SALE — search customer"}
+                    className={cn(DOS_INPUT, "")}
                   />
+                  {showCustomerDropdown && (
+                    <div id="customer-results" role="listbox" aria-label="Customers" className="absolute left-0 right-0 top-full z-50 mt-0.5 max-h-56 overflow-y-auto rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+                      <div aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.7fr)] gap-3 bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"><span>CODE / CUSTOMER</span><span>ADDRESS</span><span>CONTACT</span></div>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        id="customer-option--1" role="option" aria-selected={highlightedCustomer === -1}
+                        onClick={() => chooseCustomer(null)}
+                        className={cn("w-full px-2 py-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800", highlightedCustomer === -1 && "bg-emerald-100 dark:bg-emerald-900/40")}
+                      >
+                        {labels.walkIn}
+                      </button>
+                      {filteredCustomers.length === 0 ? (
+                        <p className="px-2 py-2 text-center text-zinc-500">{labels.noCustomersFound}</p>
+                      ) : (
+                        filteredCustomers.map((c, index) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            tabIndex={-1}
+                            id={`customer-option-${index}`} role="option" aria-selected={highlightedCustomer === index}
+                            onClick={() => chooseCustomer(c)}
+                            className={cn("grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.7fr)] items-center gap-3 px-2 py-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800", highlightedCustomer === index && "bg-emerald-100 dark:bg-emerald-900/40")}
+                          >
+                            <span className="truncate font-bold">{c.code} · {c.name}</span>
+                            <span className="break-words text-xs">{c.address || "—"}</span>
+                            <span className="break-words text-xs">{c.phone || "—"}</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
                 </div>
-                {showCustomerDropdown && (
-                  <div id="customer-results" role="listbox" aria-label="Customers" className="absolute top-full left-0 right-0 z-50 mt-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-lg max-h-48 overflow-y-auto">
-                    <div aria-hidden="true" className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.7fr)] gap-3 px-3 py-2 text-xs font-semibold text-zinc-500"><span>Code / Customer</span><span>Address</span><span>Contact number</span></div>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      id="customer-option--1" role="option" aria-selected={highlightedCustomer === -1}
-                      onClick={() => chooseCustomer(null)}
-                      className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-zinc-500 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800 border-b border-zinc-100 dark:border-zinc-800"
-                    >
-                      {labels.walkIn}
-                    </button>
-                    {filteredCustomers.length === 0 ? (
-                      <p className="px-3 py-3 text-sm text-zinc-400 dark:text-zinc-500 text-center">{labels.noCustomersFound}</p>
-                    ) : (
-                      filteredCustomers.map((c, index) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          tabIndex={-1}
-                          id={`customer-option-${index}`} role="option" aria-selected={highlightedCustomer === index}
-                          onClick={() => chooseCustomer(c)}
-                          className={`w-full grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.7fr)] items-center gap-3 px-3 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-800 border-b border-zinc-100 dark:border-zinc-800 last:border-0 text-left ${highlightedCustomer === index ? "bg-zinc-100 dark:bg-zinc-800" : ""}`}
-                        >
-                          <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{c.code} · {c.name}</span>
-                          <span className="text-xs text-zinc-500 break-words">{c.address || "—"}</span>
-                          <span className="text-xs text-zinc-500 break-words">{c.phone || "—"}</span>
-                        </button>
-                      ))
-                    )}
-                  </div>
+              )}
+            </div>
+
+            {/* Product search */}
+            <div
+              className={cn(
+                "flex min-w-0 gap-2",
+                showProductDropdown
+                  ? "fixed inset-0 z-50 flex-col bg-white p-4 dark:bg-zinc-950"
+                  : "relative items-center"
+              )}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setShowProductDropdown(false);
+                }
+              }}
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <span className={cn("shrink-0", showProductDropdown && "text-base font-bold")}>{language === "ur" ? "پروڈکٹ:" : "Product:"}</span>
+                {showProductDropdown && (
+                  <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => setShowProductDropdown(false)} className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" aria-label={language === "ur" ? "بند کریں" : "Close"}>
+                    Esc <X className="h-4 w-4" />
+                  </button>
                 )}
               </div>
-            )}
-          </div>
-
-          {/* ── Product Picker ────────────────────────────────────────── */}
-          <div
-            className="relative h-[84px] rounded-xl border border-zinc-200/70 dark:border-zinc-700/60 bg-zinc-50/60 dark:bg-zinc-800/30 p-2"
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                setShowProductDropdown(false);
-              }
-            }}
-          >
-            <div className="space-y-1 shrink-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{labels.pickerTitle}</span>
-              </div>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400 pointer-events-none" />
-                <Input
-                  ref={searchRef}
-                  role="combobox"
-                  aria-label="Search products"
-                  aria-autocomplete="list"
-                  aria-expanded={showProductDropdown}
-                  aria-controls="product-results"
-                  aria-activedescendant={filteredProducts[highlightedProduct] ? `product-option-${highlightedProduct}` : undefined}
-                  value={search}
-                  onChange={(e) => { setSearch(e.target.value); setHighlightedProduct(0); setProductKeyboardSelection(false); setShowProductDropdown(true); }}
-                  onClick={() => setShowProductDropdown(true)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Tab" && event.shiftKey) {
-                      event.preventDefault();
-                      if (customerSearchRef.current) {
-                        focusField(customerSearchRef.current);
-                      }
-                      return;
+              <Input
+                ref={searchRef}
+                role="combobox"
+                aria-label="Search products"
+                aria-autocomplete="list"
+                aria-expanded={showProductDropdown}
+                aria-controls="product-results"
+                aria-activedescendant={filteredProducts[highlightedProduct] ? `product-option-${highlightedProduct}` : undefined}
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setHighlightedProduct(0); setProductKeyboardSelection(false); setShowProductDropdown(true); }}
+                onClick={() => setShowProductDropdown(true)}
+                onKeyDown={(event) => {
+                  if (event.key === "Tab" && event.shiftKey) {
+                    event.preventDefault();
+                    if (customerSearchRef.current) {
+                      focusField(customerSearchRef.current);
                     }
-                    handleQuickAddFromSearch(event);
-                  }}
-                  placeholder={labels.searchPlaceholder}
-                  className="pl-9 rounded-xl border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 h-8 text-sm"
-                />
-              </div>
-            </div>
-            {showProductDropdown && (
-            <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white p-1.5 shadow-lg dark:bg-zinc-900">
-              {filteredProducts.length > 0 && (
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_64px] gap-3 border-b border-zinc-100 px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:border-zinc-800">
-                  <span>{language === "ur" ? "پروڈکٹ" : "Product"}</span>
-                  <span className="text-right">{language === "ur" ? "قیمت" : "Price"}</span>
-                  <span className="text-right">{labels.stock}</span>
-                </div>
-              )}
-              {filteredProducts.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 py-5">
-                  <p className="text-sm text-zinc-400 dark:text-zinc-500 text-center">{language === "ur" ? "اس تلاش سے کوئی پروڈکٹ نہیں ملی۔" : "No products matched this search."}</p>
-                  {canEditInventory && search.trim() && (
-                    <button
-                      type="button"
-                      onClick={openAddProduct}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300"
-                    >
-                      <Plus className="h-4 w-4" />
-                      {language === "ur" ? `نیا آئٹم شامل کریں "${search.trim()}"` : `Add new item "${search.trim()}"`}
-                    </button>
+                    return;
+                  }
+                  handleQuickAddFromSearch(event);
+                }}
+                placeholder={`${labels.searchPlaceholder} (Tab)`}
+                className={cn(DOS_INPUT, "")}
+              />
+              {showProductDropdown && (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
+                  {filteredProducts.length > 0 && (
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_64px] gap-3 bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                      <span>{language === "ur" ? "پروڈکٹ" : "PRODUCT"}</span>
+                      <span className="text-right">{language === "ur" ? "قیمت" : "RATE"}</span>
+                      <span className="text-right">{language === "ur" ? "اسٹاک" : "STOCK"}</span>
+                    </div>
                   )}
-                </div>
-              ) : (
-                <div id="product-results" role="listbox" aria-label="Products" className="max-h-[440px] overflow-y-auto pr-1 custom-scrollbar [scrollbar-gutter:stable]">
-                  {filteredProducts.map((product, index) => {
-                    const isOut = product.currentStock <= 0;
-                    const isHighlighted = productKeyboardSelection && index === highlightedProduct;
-                    return (
-                      <div
-                        key={product.id}
-                        id={`product-option-${index}`}
-                        role="option"
-                        aria-selected={index === highlightedProduct}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => selectProduct(product)}
-                        className={cn(
-                          "grid cursor-pointer grid-cols-[minmax(0,1fr)_auto_64px] items-center gap-3 rounded-md px-2 py-1 text-sm",
-                          isHighlighted ? "bg-emerald-100 dark:bg-emerald-900/40" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                        )}
-                      >
-                        <p className="truncate">
-                          <span className="font-semibold text-zinc-900 dark:text-zinc-100">{withUrduMeaning(product.name, language)}</span>
-                          <span className="ml-2 text-xs text-zinc-500 dark:text-zinc-400"><span className="font-mono">{product.sku}</span> · {withUrduMeaning(product.category, language)}</span>
-                        </p>
-                        <span className="text-right font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{formatMoney(product.sellingPrice)}</span>
-                        <span className={cn("text-right text-xs font-semibold tabular-nums", isOut ? "text-red-600 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400")} title={labels.stock}>
-                          {product.currentStock}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-            )}
-          </div>
-        </div>
-
-        {/* ── Full-width Sale Cart ──────────────────────────────────── */}
-        <div ref={cartSectionRef} tabIndex={-1} className="scroll-mt-20 outline-none rounded-2xl border border-zinc-200/60 dark:border-zinc-700/60 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-sm shadow-sm overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-800/40">
-            <span className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{labels.cartTitle}</span>
-              {cart.length > 0 && <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/40 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">{cart.length}</span>}
-            </span>
-            {activeLine && (showCost || showProfit) && (
-              <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
-                <span className="max-w-[160px] truncate text-zinc-500 dark:text-zinc-400" title={activeLine.name}>{withUrduMeaning(activeLine.name, language)}</span>
-                {showCost && <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت" : "Cost of this item"}>
-                  <Coins className="h-3.5 w-3.5 text-amber-600" aria-label={language === "ur" ? "لاگت" : "Cost"} />
-                  {canEditInventory ? (
-                    <Input
-                      type="number"
-                      min="0"
-                      step="1"
-                      tabIndex={-1}
-                      value={costDrafts[activeLine.productId] ?? String(activeLine.costPrice)}
-                      onFocus={(event) => event.currentTarget.select()}
-                      onChange={(event) => setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: event.target.value }))}
-                      onBlur={() => commitCostDraft(activeLine.productId)}
-                      onKeyDown={(event) => {
-                        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-                          // Arrow keys move to the next whole rupee and drop any paisa (629.88 ↑ → 630, not 629.89)
-                          event.preventDefault();
-                          const next = stepWholeRupee(costDrafts[activeLine.productId] ?? activeLine.costPrice, event.key);
-                          setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: String(next) }));
-                        }
-                        if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
-                        if (event.key === "Escape") { setCostDrafts((prev) => { const next = { ...prev }; delete next[activeLine.productId]; return next; }); }
-                      }}
-                      disabled={savingCostId === activeLine.productId}
-                      className="h-6 w-20 px-1.5 text-center text-xs"
-                      aria-label={`Cost price per unit of ${activeLine.name}`}
-                      title={language === "ur" ? "فی یونٹ لاگت — تبدیل کریں تو انوینٹری میں بھی محفوظ ہو گی" : "Cost per unit — change it here and it is saved to Inventory too"}
-                    />
-                  ) : (
-                    <span className="text-zinc-600 dark:text-zinc-300">{formatMoney(activeLine.costPrice)}</span>
-                  )}
-                  {activeLine.quantity !== 1 && <span className="text-zinc-500 dark:text-zinc-400">= {formatMoney(activeLineCost)}</span>}
-                </span>}
-                {showProfit && <>
-                <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کا منافع" : "Profit on this item"}>
-                  <TrendingUp className="h-3.5 w-3.5 text-emerald-600" aria-label={language === "ur" ? "منافع" : "Profit"} />
-                  <span className={cn("font-semibold", activeLineProfit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>{activeLineProfit >= 0 ? "+" : ""}{formatMoney(activeLineProfit)}</span>
-                </span>
-                <span className="flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 dark:border-emerald-900/60 dark:bg-emerald-950/30" title={labels.estimatedProfit}>
-                  <Sigma className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-label={labels.estimatedProfit} />
-                  <span className={cn("font-bold", estimatedProfit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>{estimatedProfit >= 0 ? "+" : ""}{formatMoney(estimatedProfit)}</span>
-                </span>
-                </>}
-              </div>
-            )}
-          </div>
-          <div className="p-2.5 space-y-2.5">
-            {cart.length === 0 ? (
-              <p className="rounded-xl border border-zinc-100 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-800/30 p-4 text-sm text-zinc-500 dark:text-zinc-400 text-center">{labels.cartEmpty}</p>
-            ) : (
-              <div className="max-h-[calc(100vh-280px)] lg:max-h-[calc(100dvh-280px)] min-h-[120px] overflow-x-auto overflow-y-auto pr-1.5 custom-scrollbar">
-                <div className="min-w-[640px] space-y-1">
-                  <div style={{ gridTemplateColumns: cartGridColumns }} className="grid items-center gap-2 px-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
-                    <span>Product</span>
-                    {showPrevious && <span className="text-center">Previous</span>}
-                    <span className="text-center">Price</span>
-                    <span className="text-center">Qty</span>
-                    <span className="text-center">Disc</span>
-                    <span className="text-right">Total</span>
-                    <span />
-                  </div>
-                {cart.map((line) => {
-                  const lineGross = toMoney(line.quantity * line.unitPrice);
-                  const lineDiscountAmt = toMoney(lineGross * line.discountPct / 100);
-                  const lineNet = toMoney(lineGross - lineDiscountAmt);
-
-                  return (
-                    <div
-                      key={line.productId}
-                      onFocusCapture={() => setActiveLineId(line.productId)}
-                      onPointerDown={() => setActiveLineId(line.productId)}
-                      style={{ gridTemplateColumns: cartGridColumns }}
-                      className={cn(
-                        "grid items-center gap-2 rounded-lg border bg-zinc-50/60 dark:bg-zinc-800/30 px-2 py-1.5",
-                        activeLine?.productId === line.productId ? "border-emerald-300 dark:border-emerald-800" : "border-zinc-200/70 dark:border-zinc-700/60"
-                      )}
-                    >
-                      <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                            {withUrduMeaning(line.name, language)}
-                          </p>
-                      </div>
-
-                      {!showPrevious ? null : selectedCustomer && line.productId in previousPrices ? (
+                  {filteredProducts.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 py-4">
+                      <p className="text-center text-zinc-500">{language === "ur" ? "اس تلاش سے کوئی پروڈکٹ نہیں ملی۔" : "No products matched this search."}</p>
+                      {canEditInventory && search.trim() && (
                         <button
                           type="button"
-                          tabIndex={-1}
-                          onClick={() => applyPreviousPrice(line.productId)}
-                          className="flex h-9 w-full flex-col items-center justify-center rounded-md border border-zinc-200 bg-zinc-100 px-1 leading-tight hover:border-emerald-300 dark:border-zinc-700 dark:bg-zinc-800"
-                          aria-label={`${labels.previousPrice}: ${formatMoney(previousPrices[line.productId])}${previousPriceDates[line.productId] ? `, ${formatShortDate(previousPriceDates[line.productId])}` : ""}`}
-                          title={language === "ur" ? "یہ قیمت لگائیں" : "Use this price"}
+                          onClick={openAddProduct}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300"
                         >
-                          <span className="text-xs text-zinc-600 dark:text-zinc-300">{formatMoney(previousPrices[line.productId])}</span>
-                          {previousPriceDates[line.productId] && (
-                            <span className="text-[10px] text-zinc-400 dark:text-zinc-500">{formatShortDate(previousPriceDates[line.productId])}</span>
-                          )}
+                          <Plus className="h-4 w-4" />
+                          {language === "ur" ? `نیا آئٹم شامل کریں "${search.trim()}"` : `Add new item "${search.trim()}"`}
                         </button>
-                      ) : (
-                        <div className="flex h-9 w-full items-center justify-center rounded-md border border-zinc-200 bg-zinc-100 text-xs text-zinc-400 dark:border-zinc-700 dark:bg-zinc-800" aria-label={labels.previousPrice} title={labels.previousPrice}>—</div>
                       )}
+                    </div>
+                  ) : (
+                    <div id="product-results" role="listbox" aria-label="Products" className="min-h-0 flex-1 overflow-y-auto custom-scrollbar [scrollbar-gutter:stable]">
+                      {filteredProducts.map((product, index) => {
+                        const isOut = product.currentStock <= 0;
+                        const isHighlighted = productKeyboardSelection && index === highlightedProduct;
+                        return (
+                          <div
+                            key={product.id}
+                            id={`product-option-${index}`}
+                            role="option"
+                            aria-selected={index === highlightedProduct}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => selectProduct(product)}
+                            className={cn(
+                              "grid cursor-pointer grid-cols-[minmax(0,1fr)_auto_64px] items-center gap-3 border-b border-zinc-100 px-2 py-1 dark:border-zinc-800",
+                              isHighlighted ? "bg-emerald-100 dark:bg-emerald-900/40" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                            )}
+                          >
+                            <p className="truncate">
+                              <span className="font-mono">{product.sku}</span>{" "}
+                              <span className="font-bold uppercase">{withUrduMeaning(product.name, language)}</span>
+                              <span className={cn("ml-2 text-xs", isHighlighted ? "text-zinc-500" : "text-zinc-500")}>{withUrduMeaning(product.category, language)}</span>
+                            </p>
+                            <span className="text-right font-bold tabular-nums">{formatMoney(product.sellingPrice)}</span>
+                            <span className={cn("text-right font-bold tabular-nums", isOut ? ("text-rose-600 dark:text-rose-400") : "")} title={labels.stock}>
+                              {product.currentStock}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
 
-                      <div className="flex min-w-0 flex-col gap-1">
+          {/* ── Bill lines ── */}
+          <div className="relative flex min-h-[160px] flex-1 flex-col overflow-x-auto">
+            <div className="flex min-w-[640px] flex-1 flex-col">
+              <div style={{ gridTemplateColumns: cartGridColumns }} className="grid items-center gap-2 bg-zinc-100 px-3 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                <span>{language === "ur" ? "پروڈکٹ" : "PRODUCT"}</span>
+                {showPrevious && <span className="text-center">{language === "ur" ? "پچھلا" : "LAST"}</span>}
+                <span className="text-center">{language === "ur" ? "ریٹ" : "RATE"}</span>
+                <span className="text-center">{language === "ur" ? "تعداد" : "QTY"}</span>
+                <span className="text-center">DISC%</span>
+                <span className="text-right">{language === "ur" ? "رقم" : "NET VALUE"}</span>
+                <span />
+              </div>
+              {cart.length === 0 ? (
+                <p className="px-3 py-6 text-center text-zinc-500">{labels.cartEmpty} {language === "ur" ? "— پروڈکٹ کے لیے Tab دبائیں" : "— press Tab for products"}</p>
+              ) : (
+                <div className="max-h-[calc(100dvh-380px)] min-h-[120px] flex-1 overflow-y-auto custom-scrollbar">
+                  {cart.map((line) => {
+                    const lineGross = toMoney(line.quantity * line.unitPrice);
+                    const lineDiscountAmt = toMoney(lineGross * line.discountPct / 100);
+                    const lineNet = toMoney(lineGross - lineDiscountAmt);
+                    const isActive = activeLine?.productId === line.productId;
+
+                    return (
+                      <div
+                        key={line.productId}
+                        onFocusCapture={() => setActiveLineId(line.productId)}
+                        onPointerDown={() => setActiveLineId(line.productId)}
+                        style={{ gridTemplateColumns: cartGridColumns }}
+                        className={cn("grid items-center gap-2 px-3 py-0.5", dupWarning?.productId === line.productId && "bg-purple-100 dark:bg-purple-900/40")}
+                      >
+                        <p className="min-w-0 truncate">
+                          <span className={cn("px-1", isActive ? "bg-emerald-100 dark:bg-emerald-900/40" : "")}>{line.sku || "—"}</span>{" "}
+                          <span className="font-bold uppercase">{withUrduMeaning(line.name, language)}</span>
+                        </p>
+
+                        {!showPrevious ? null : selectedCustomer && line.productId in previousPrices ? (
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={() => applyPreviousPrice(line.productId)}
+                            className="flex h-7 w-full flex-col items-center justify-center rounded bg-zinc-100 px-1 leading-none hover:bg-emerald-50 dark:bg-zinc-800"
+                            aria-label={`${labels.previousPrice}: ${formatMoney(previousPrices[line.productId])}${previousPriceDates[line.productId] ? `, ${formatShortDate(previousPriceDates[line.productId])}` : ""}`}
+                            title={language === "ur" ? "یہ قیمت لگائیں" : "Use this price"}
+                          >
+                            <span className="text-xs">{formatMoney(previousPrices[line.productId])}</span>
+                            {previousPriceDates[line.productId] && (
+                              <span className="text-[10px] text-zinc-500">{formatShortDate(previousPriceDates[line.productId])}</span>
+                            )}
+                          </button>
+                        ) : (
+                          <div className="flex h-7 w-full items-center justify-center text-zinc-400" aria-label={labels.previousPrice} title={labels.previousPrice}>—</div>
+                        )}
+
                         <Input
                           type="number"
                           min="0"
@@ -2338,13 +2369,11 @@ export function CashierClient({
                           }}
                           value={line.unitPrice}
                           onChange={(event) => updateUnitPrice(line.productId, event.target.value)}
-                          className="h-8 w-full px-2 text-center text-sm"
+                          className={cn(DOS_INPUT, "text-right")}
                           aria-label={labels.unitPrice}
                           title={labels.unitPrice}
                         />
-                      </div>
 
-                      <div className="flex items-center justify-center">
                         <Input
                           type="text"
                           ref={el => { quantityRefs.current[line.productId] = el; }}
@@ -2365,145 +2394,162 @@ export function CashierClient({
                               focusField(discountRefs.current[line.productId]);
                             }
                           }}
-                          className="h-8 w-full px-1 text-center text-sm"
+                          className={cn(DOS_INPUT, "text-center")}
                           aria-label={labels.qty}
                         />
+
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="1"
+                          ref={el => { discountRefs.current[line.productId] = el; }}
+                          onFocus={event => event.currentTarget.select()}
+                          onKeyDown={(event) => {
+                            if (event.ctrlKey || event.metaKey) return;
+                            if (event.key === "Enter") {
+                              // Line finished. The product list does not open by itself — press Tab for it.
+                              event.preventDefault();
+                              cartSectionRef.current?.focus();
+                            }
+                          }}
+                          value={line.discountPct > 0 ? line.discountPct : ""}
+                          placeholder="0.00%"
+                          onChange={(event) => updateDiscountPct(line.productId, event.target.value)}
+                          className={cn(DOS_INPUT, "text-center ")}
+                          aria-label={labels.discount}
+                          title={labels.discount}
+                        />
+
+                        <div className="text-right leading-tight tabular-nums">
+                          {line.discountPct > 0 && (
+                            <p className="text-[10px] text-zinc-500 line-through">{formatMoney(lineGross)}</p>
+                          )}
+                          <p className="font-bold">{formatMoney(lineNet)}</p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(line.productId)}
+                          aria-label={labels.remove}
+                          className="flex h-6 w-6 items-center justify-center text-zinc-500 rounded hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-
-                      <Input
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="1"
-                        ref={el => { discountRefs.current[line.productId] = el; }}
-                        onFocus={event => event.currentTarget.select()}
-                        onKeyDown={(event) => {
-                          if (event.ctrlKey || event.metaKey) return;
-                          if (event.key === "Enter") {
-                            // Line finished. The product list does not open by itself — press Tab for it.
-                            event.preventDefault();
-                            cartSectionRef.current?.focus();
-                          }
-                        }}
-                        value={line.discountPct > 0 ? line.discountPct : ""}
-                        placeholder={labels.discount}
-                        onChange={(event) => updateDiscountPct(line.productId, event.target.value)}
-                        className="h-8 w-full px-2 text-center text-sm"
-                        aria-label={labels.discount}
-                        title={labels.discount}
-                      />
-
-                      <div className="text-right leading-tight">
-                        {line.discountPct > 0 && (
-                          <p className="text-[10px] text-zinc-400 line-through">{formatMoney(lineGross)}</p>
-                        )}
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{formatMoney(lineNet)}</p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => removeFromCart(line.productId)}
-                        aria-label={labels.remove}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40 transition-colors"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  );
-                })}
-                </div>
-              </div>
-            )}
-
-            {/* ── Totals ───────────────────────────────────────────── */}
-            <div className="space-y-1.5 rounded-xl border border-zinc-200/70 dark:border-zinc-700/60 bg-zinc-50/60 dark:bg-zinc-800/30 p-2.5">
-              {totalDiscount > 0 && (
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-zinc-500 dark:text-zinc-400">{labels.grossTotal}</span>
-                  <span className="text-zinc-700 dark:text-zinc-300">{formatMoney(grossTotal)}</span>
-                </div>
-              )}
-              {totalDiscount > 0 && (
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-emerald-700 dark:text-emerald-400">{labels.totalDiscount}</span>
-                  <span className="font-medium text-emerald-700 dark:text-emerald-400">-{formatMoney(totalDiscount)}</span>
-                </div>
-              )}
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-zinc-600 dark:text-zinc-300">{labels.subtotal}</span>
-                <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                  {formatMoney(subtotal)}
-                </span>
-              </div>
-
-              {cart.length > 0 && (
-                <div className="grid gap-2 border-t border-dashed border-zinc-200 pt-2 dark:border-zinc-700 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-end">
-                  <label className="space-y-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                    <span className="flex items-center gap-1.5"><Wallet className="h-3.5 w-3.5" />{language === "ur" ? "ابھی ادا کیے" : "Paid now"}</span>
-                    <Input
-                      ref={paidNowRef}
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputMode="decimal"
-                      value={paidNowInput}
-                      onChange={(event) => setPaidNowInput(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-                          event.preventDefault();
-                          setPaidNowInput(String(stepWholeRupee(paidNowInput === "" ? subtotal : paidNowInput, event.key)));
-                        }
-                      }}
-                      onFocus={(event) => event.currentTarget.select()}
-                      placeholder={language === "ur" ? `پوری رقم (${subtotal})` : `Full amount (${subtotal})`}
-                      className={cn("h-8 text-sm", paidNowInvalid && "border-red-400 focus-visible:ring-red-400")}
-                      aria-invalid={paidNowInvalid}
-                    />
-                  </label>
-                  <div className="space-y-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                    <span>{language === "ur" ? "بقایا (ادھار)" : "Remaining (loan)"}</span>
-                    <p className={cn("flex h-8 items-center text-sm font-semibold", loanAmount > 0 ? "text-rose-600 dark:text-rose-400" : "text-zinc-400")}>{formatMoney(loanAmount)}</p>
-                  </div>
-                  {loanAmount > 0 && selectedCustomer ? (
-                    <label className="space-y-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                      <span>{language === "ur" ? "ادائیگی کی آخری تاریخ" : "Loan due date"}</span>
-                      <Input type="date" value={effectiveDueDate} min={toDateInputValue(new Date())} onChange={(event) => setDueDateInput(event.target.value)} className="h-8 text-sm" />
-                    </label>
-                  ) : loanAmount > 0 ? (
-                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-300">
-                      {language === "ur" ? "ادھار کے لیے کسٹمر منتخب کریں۔" : "Select a customer to give the remaining amount on loan."}
-                    </p>
-                  ) : <span />}
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            {!canCheckout && (
-              <p className="rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
-                {labels.noCheckoutPermission}
-              </p>
-            )}
-
-            {!isOnline && (
-              <div className="flex items-center gap-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 px-3 py-1.5 text-xs text-zinc-600 dark:text-zinc-400">
-                <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            {/* Same product entered twice: say on which line it already is */}
+            {dupWarning && (
+              <div role="alert" className="pointer-events-none absolute left-1/2 top-8 z-40 w-[min(92%,560px)] -translate-x-1/2 border-2 rounded-lg border-purple-300 bg-purple-600 px-4 py-2 text-white shadow-[6px_6px_0_rgba(0,0,0,0.6)]">
                 {language === "ur"
-                  ? "آف لائن موڈ — سیل لوکل محفوظ ہو گی اور آن لائن آنے پر sync ہو گی۔"
-                  : "Offline mode — sale will be saved locally and synced when you reconnect."}
+                  ? `یہ پروڈکٹ پہلے ہی درج ہے... لائن ${dupWarning.lineNumber} پر — تعداد ${dupWarning.quantity} کر دی گئی`
+                  : `This Product Code Has Been Entered... AT ${dupWarning.lineNumber}  (qty now ${dupWarning.quantity})`}
               </div>
             )}
+          </div>
 
-            <Button
+          {/* ── Customer's last purchase of this item (Alt+L) ── */}
+          <div className="flex min-h-[24px] flex-wrap items-center gap-x-4 border-t border-dashed border-zinc-300 dark:border-zinc-600 px-3 py-0.5">
+            {showPrevious && activeLine && selectedCustomer && activeLine.productId in previousPrices ? (
+              <>
+                <span className="text-amber-600">{language === "ur" ? "پچھلی بار" : "LAST SALE"}</span>
+                <span>{previousPriceDates[activeLine.productId] ? formatShortDate(previousPriceDates[activeLine.productId]) : ""}</span>
+                <span className="rounded bg-emerald-100 px-1.5 font-semibold dark:bg-emerald-900/40">{formatMoney(previousPrices[activeLine.productId])}</span>
+              </>
+            ) : null}
+          </div>
+
+          {/* ── Totals ── */}
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-amber-100 px-3 py-1.5 font-bold text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
+            <span>GROSS= <span className="text-zinc-900 dark:text-zinc-100">{formatMoney(grossTotal)}</span></span>
+            <span>DISC= <span className="text-zinc-900 dark:text-zinc-100">{formatMoney(totalDiscount)}</span></span>
+            <span>{language === "ur" ? "آئٹم" : "ITEMS"}= <span className="text-zinc-900 dark:text-zinc-100">{cart.length}</span></span>
+            <span className="text-base">NET= <span className="text-zinc-900 dark:text-zinc-100">{formatMoney(subtotal)}</span></span>
+          </div>
+
+          {/* ── Paid now / loan ── */}
+          {cart.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-3 py-1">
+              <label className="flex items-center gap-2">
+                <span>{language === "ur" ? "ابھی ادا کیے:" : "Paid now:"}</span>
+                <Input
+                  ref={paidNowRef}
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="decimal"
+                  value={paidNowInput}
+                  onChange={(event) => setPaidNowInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                      event.preventDefault();
+                      setPaidNowInput(String(stepWholeRupee(paidNowInput === "" ? subtotal : paidNowInput, event.key)));
+                    }
+                  }}
+                  onFocus={(event) => event.currentTarget.select()}
+                  placeholder={language === "ur" ? `پوری رقم (${subtotal})` : `Full (${subtotal})`}
+                  className={cn(DOS_INPUT, "w-36 text-right ", paidNowInvalid && "border border-rose-400")}
+                  aria-invalid={paidNowInvalid}
+                />
+              </label>
+              <span>
+                {language === "ur" ? "بقایا (ادھار):" : "Remaining (loan):"}{" "}
+                <span className={cn("font-bold", loanAmount > 0 ? "text-rose-600 dark:text-rose-400" : "text-zinc-500")}>{formatMoney(loanAmount)}</span>
+              </span>
+              {loanAmount > 0 && selectedCustomer ? (
+                <label className="flex items-center gap-2">
+                  <span>{language === "ur" ? "آخری تاریخ:" : "Due date:"}</span>
+                  <Input type="date" value={effectiveDueDate} min={toDateInputValue(new Date())} onChange={(event) => setDueDateInput(event.target.value)} className={cn(DOS_INPUT, "w-40")} />
+                </label>
+              ) : loanAmount > 0 ? (
+                <span className="rounded bg-amber-100 px-1.5 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
+                  {language === "ur" ? "ادھار کے لیے کسٹمر منتخب کریں۔" : "Select a customer to give the remaining amount on loan."}
+                </span>
+              ) : null}
+            </div>
+          )}
+
+          {/* ── Pack · stock of the current line ── */}
+          <div className="flex flex-wrap items-center justify-between gap-x-6 bg-zinc-100 px-3 py-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+            <span>Pack: {activeLine ? (activeLine.saleUnit === "KG" ? "KG" : language === "ur" ? "عدد" : "UNIT") : ""}</span>
+            {!canCheckout && <span className="font-bold text-red-600">{labels.noCheckoutPermission}</span>}
+            {!isOnline && (
+              <span className="flex items-center gap-1 font-bold">
+                <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                {language === "ur" ? "آف لائن — بعد میں sync ہو گی" : "OFFLINE — will sync later"}
+              </span>
+            )}
+            <span>{language === "ur" ? "دستیاب اسٹاک" : "Stock Available"} --&gt; <span className="font-bold">{activeLineStockLeft ?? ""}</span></span>
+          </div>
+
+          {/* ── Function keys ── */}
+          <div className="flex flex-wrap items-center gap-x-1 border-t border-zinc-200 bg-zinc-50 px-1 py-1 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">
+            {[
+              { key: formatCombo(shortcuts["cashier.help"]), label: language === "ur" ? "کیز" : "Help Keys", onClick: () => setHelpOpen(true) },
+              { key: "Tab", label: language === "ur" ? "پروڈکٹ" : "Products", onClick: openProductPicker },
+              { key: formatCombo(shortcuts["cashier.holdBill"]), label: language === "ur" ? "ہولڈ" : "Hold", onClick: holdCurrentBill, disabled: cart.length === 0 || !!editingSale },
+              { key: formatCombo(shortcuts["cashier.heldBills"]), label: language === "ur" ? "میموری" : "Recall", onClick: () => setShowHeldBills((v) => !v) },
+              { key: formatCombo(shortcuts["cashier.expand"]), label: expanded ? (language === "ur" ? "مینو" : "Menu") : (language === "ur" ? "بڑی اسکرین" : "Expand"), onClick: toggleExpanded },
+            ].map((item) => (
+              <button key={item.key + item.label} type="button" tabIndex={-1} onClick={item.onClick} disabled={item.disabled} className="rounded px-2 py-0.5 hover:bg-zinc-200 disabled:opacity-50 dark:hover:bg-zinc-700">
+                <span className="font-bold">{item.key}</span>-{item.label}
+              </button>
+            ))}
+            <button
               type="button"
-              className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-9 text-sm shadow-sm shadow-emerald-200/50 dark:shadow-none"
-              disabled={cart.length === 0 || !canCheckout || isPending}
               onClick={handleCheckout}
+              disabled={cart.length === 0 || !canCheckout || isPending}
+              className="ml-auto rounded-lg bg-emerald-600 px-4 py-1 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               {isPending
                 ? labels.processing
-                : `${editingSale ? (language === "ur" ? "تبدیلیاں محفوظ کریں اور پرنٹ کریں" : "Save Changes & Print") : labels.completeSale} (${formatCombo(shortcuts["cashier.checkout"])})`}
-            </Button>
-
+                : `${formatCombo(shortcuts["cashier.checkout"])}-${editingSale ? (language === "ur" ? "تبدیلیاں محفوظ کریں" : "Save Changes") : (language === "ur" ? "بل محفوظ کریں" : "Save Invoice")}`}
+            </button>
           </div>
         </div>
       </fieldset>
