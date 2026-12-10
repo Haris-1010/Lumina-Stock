@@ -791,8 +791,8 @@ export function CashierClient({
 
   const activeLineStockLeft = activeLine ? activeLine.maxStock : null;
 
-  // Product · (Previous) · Price · Qty · Disc · Total · remove
-  const cartGridColumns = ["minmax(180px,1fr)", ...(showPrevious ? ["110px"] : []), "110px", "80px", "90px", "120px", "32px"].join(" ");
+  // Product · (Previous) · Price · Qty · Disc · Total
+  const cartGridColumns = ["minmax(180px,1fr)", ...(showPrevious ? ["110px"] : []), "110px", "80px", "90px", "120px"].join(" ");
 
   const paidNowParsed = paidNowInput.trim() === "" ? null : Number.parseFloat(paidNowInput);
   const paidNowInvalid =
@@ -2202,7 +2202,6 @@ export function CashierClient({
                 <span className="text-center">{language === "ur" ? "تعداد" : "QTY"}</span>
                 <span className="text-center">DISC%</span>
                 <span className="text-right">{language === "ur" ? "رقم" : "NET VALUE"}</span>
-                <span />
               </div>
               {(
                 <div className="max-h-[calc(100dvh-380px)] min-h-[120px] flex-1 overflow-y-auto custom-scrollbar">
@@ -2325,14 +2324,6 @@ export function CashierClient({
                           <p className="font-bold">{formatMoney(lineNet)}</p>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => removeFromCart(line.productId)}
-                          aria-label={labels.remove}
-                          className="flex h-6 w-6 items-center justify-center text-zinc-500 rounded hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-950/40"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
                       </div>
                     );
                   })}
