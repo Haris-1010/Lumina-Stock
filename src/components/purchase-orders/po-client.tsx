@@ -39,7 +39,7 @@ import {
 } from "@/lib/offline-storage";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { PurchaseEntry } from "@/components/purchase-orders/po-entry";
-import { PrintFormatDialog } from "@/components/print/print-format-dialog";
+import { PrintFormatDialog, type PrintChoice } from "@/components/print/print-format-dialog";
 import type { PrintFormat } from "@/lib/invoice-document";
 import { openPrintWindow, printDocInWindow, purchaseAsInvoice, type PrintablePurchase } from "@/lib/print-docs";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
@@ -270,7 +270,7 @@ export function PurchaseOrdersClient({
     setCreateError(null);
   }
 
-  function handleCreateSubmit(print?: { format: PrintFormat; showHeader: boolean }) {
+  function handleCreateSubmit(print?: PrintChoice) {
     const printFormat = print?.format;
     if (isPending) return;
     setCreateError(null);
@@ -711,10 +711,11 @@ export function PurchaseOrdersClient({
       <PrintFormatDialog
         open={!!printPO}
         onClose={() => setPrintPO(null)}
-        onChoose={(format, showHeader) => {
+        mode="print"
+        onDone={(print) => {
           const po = printPO;
           setPrintPO(null);
-          if (po) void printPurchase(po, format, showHeader, openPrintWindow(format));
+          if (po && print) void printPurchase(po, print.format, print.showHeader, openPrintWindow(print.format));
         }}
         ur={language === "ur"}
         title={printPO ? `${language === "ur" ? "پرنٹ" : "Print"} ${printPO.poNumber} — ${language === "ur" ? "کون سا پرنٹ؟" : "which print?"}` : undefined}

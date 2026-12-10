@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { EyeOff, FileText, Receipt, Store } from "lucide-react";
+import { Check, FileText, Printer, Receipt, Save, Store, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   getLastPrintFormat,
@@ -12,108 +12,119 @@ import {
 } from "@/lib/invoice-document";
 import { cn } from "@/lib/utils";
 
+export type PrintChoice = { format: PrintFormat; showHeader: boolean };
+
+type Step = "save" | "print" | "printer" | "header";
+
 /**
- * Before printing: store name on top (Yes / No), then which print — Thermal (80 mm) or A4.
- * Everything works with the buttons; keys too: Y / N store name · 1 / T thermal · 2 / A A4 ·
- * Enter the print used last · Esc cancel. Both choices are remembered on this computer.
- * `onChoose` runs inside the click / key press, so it may open the print window.
+ * Saving (mode "save"), one question at a time:
+ *   1. Save this bill?  Yes / No      2. Print it?  Yes / No (No = save without printing)
+ *   3. Which printer?   Thermal / A4  4. Store name on top?  Yes / No → saved and printed
+ * Reprinting (mode "print") starts at step 3.
+ * Everything works with the buttons; keys too: Y / N, 1 / 2, Enter = highlighted button, Esc = cancel.
+ * `onDone` runs inside the last click / key press, so it may open the print window.
  */
 export function PrintFormatDialog({
   open,
   onClose,
-  onChoose,
+  onDone,
   ur,
+  mode,
   title,
 }: {
   open: boolean;
   onClose: () => void;
-  onChoose: (format: PrintFormat, showHeader: boolean) => void;
+  /** null = save without printing (only in mode "save") */
+  onDone: (print: PrintChoice | null) => void;
   ur: boolean;
+  mode: "save" | "print";
   title?: string;
 }) {
-  const [last] = useState<PrintFormat>(() => (typeof window === "undefined" ? "thermal" : getLastPrintFormat() ?? "thermal"));
-  const [showHeader, setShowHeader] = useState<boolean>(() => (typeof window === "undefined" ? true : getLastShowHeader()));
-
-  function choose(format: PrintFormat) {
-    rememberPrintFormat(format);
-    rememberShowHeader(showHeader);
-    onChoose(format, showHeader);
-  }
-
-  const formats: Array<{ format: PrintFormat; key: string; label: string; hint: string; icon: typeof Receipt }> = [
-    { format: "thermal", key: "1", label: ur ? "تھرمل (80 ملی میٹر)" : "Thermal (80 mm)", hint: ur ? "رسید پرنٹر" : "Receipt printer", icon: Receipt },
-    { format: "a4", key: "2", label: "A4", hint: ur ? "عام پرنٹر، پورا صفحہ" : "Normal printer, full page", icon: FileText },
-  ];
-  const headerOptions: Array<{ value: boolean; key: string; label: string; icon: typeof Store }> = [
-    { value: true, key: "Y", label: ur ? "ہاں — اسٹور کا نام اوپر" : "Yes — store name on top", icon: Store },
-    { value: false, key: "N", label: ur ? "نہیں — نام کے بغیر" : "No — without store name", icon: EyeOff },
-  ];
-
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent
-        className="sm:max-w-md rounded-2xl"
-        onKeyDown={(event) => {
-          const k = event.key.toLowerCase();
-          if (k === "y") { event.preventDefault(); setShowHeader(true); }
-          else if (k === "n") { event.preventDefault(); setShowHeader(false); }
-          else if (k === "1" || k === "t") { event.preventDefault(); choose("thermal"); }
-          else if (k === "2" || k === "a") { event.preventDefault(); choose("a4"); }
-          else if (k === "enter" && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); choose(last); }
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{title ?? (ur ? "کون سا پرنٹ؟" : "Which print?")}</DialogTitle>
-          <DialogDescription>
-            {ur ? "بٹن دبائیں — یا Y / N نام، 1 تھرمل، 2 A4، Esc منسوخ" : "Click the buttons — or Y / N name, 1 Thermal, 2 A4, Esc cancel"}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-1.5">
-          <p className="text-sm font-semibold">{ur ? "اسٹور کا نام اوپر لگانا ہے؟" : "Put the store name on top?"}</p>
-          <div className="grid grid-cols-2 gap-2">
-            {headerOptions.map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                aria-pressed={showHeader === o.value}
-                onClick={() => setShowHeader(o.value)}
-                className={cn(
-                  "flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-2.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
-                  showHeader === o.value
-                    ? "border-emerald-600 bg-emerald-600 text-white"
-                    : "border-zinc-200 hover:border-emerald-400 dark:border-zinc-700"
-                )}
-              >
-                <o.icon className="h-4 w-4 shrink-0" />
-                <span>{o.key} · {o.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <p className="text-sm font-semibold">{ur ? "کون سا پرنٹ؟ (دبائیں تو پرنٹ ہو گا)" : "Which print? (click to print)"}</p>
-          <div className="grid grid-cols-2 gap-3">
-            {formats.map((o) => (
-              <button
-                key={o.format}
-                type="button"
-                autoFocus={o.format === last}
-                onClick={() => choose(o.format)}
-                className={cn(
-                  "flex flex-col items-center gap-2 rounded-xl border-2 p-4 text-center transition-colors hover:border-emerald-500 hover:bg-emerald-50 focus:outline-none focus-visible:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-500 dark:hover:bg-emerald-950/30",
-                  o.format === last ? "border-emerald-400" : "border-zinc-200 dark:border-zinc-700"
-                )}
-              >
-                <o.icon className="h-7 w-7 text-emerald-600" />
-                <span className="font-bold">{o.key} · {o.label}</span>
-                <span className="text-xs text-zinc-500">{o.hint}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </DialogContent>
+      {open && <Steps onDone={onDone} onClose={onClose} ur={ur} mode={mode} title={title} />}
     </Dialog>
+  );
+}
+
+function Steps({ onDone, onClose, ur, mode, title }: { onDone: (print: PrintChoice | null) => void; onClose: () => void; ur: boolean; mode: "save" | "print"; title?: string }) {
+  const [step, setStep] = useState<Step>(mode === "save" ? "save" : "printer");
+  const [format, setFormat] = useState<PrintFormat>(() => getLastPrintFormat() ?? "thermal");
+  const lastHeader = useState(() => getLastShowHeader())[0];
+
+  function finish(showHeader: boolean) {
+    rememberPrintFormat(format);
+    rememberShowHeader(showHeader);
+    onDone({ format, showHeader });
+  }
+
+  const steps: Step[] = mode === "save" ? ["save", "print", "printer", "header"] : ["printer", "header"];
+  const stepNo = steps.indexOf(step) + 1;
+
+  let question = "";
+  let options: Array<{ key: string; label: string; hint?: string; icon: typeof Check; primary: boolean; run: () => void }> = [];
+  if (step === "save") {
+    question = ur ? "یہ بل محفوظ کرنا ہے؟" : "Save this bill?";
+    options = [
+      { key: "Y", label: ur ? "ہاں، محفوظ کریں" : "Yes, save", icon: Save, primary: true, run: () => setStep("print") },
+      { key: "N", label: ur ? "نہیں، واپس" : "No, go back", icon: X, primary: false, run: onClose },
+    ];
+  } else if (step === "print") {
+    question = ur ? "پرنٹ کرنا ہے؟" : "Print it?";
+    options = [
+      { key: "Y", label: ur ? "ہاں، پرنٹ کریں" : "Yes, print", icon: Printer, primary: true, run: () => setStep("printer") },
+      { key: "N", label: ur ? "نہیں، صرف محفوظ" : "No, only save", icon: Save, primary: false, run: () => onDone(null) },
+    ];
+  } else if (step === "printer") {
+    question = ur ? "کون سا پرنٹر؟" : "Which printer?";
+    options = [
+      { key: "1", label: ur ? "تھرمل (80 ملی میٹر)" : "Thermal (80 mm)", hint: ur ? "رسید پرنٹر" : "Receipt printer", icon: Receipt, primary: format === "thermal", run: () => { setFormat("thermal"); setStep("header"); } },
+      { key: "2", label: "A4", hint: ur ? "عام پرنٹر، پورا صفحہ" : "Normal printer, full page", icon: FileText, primary: format === "a4", run: () => { setFormat("a4"); setStep("header"); } },
+    ];
+  } else {
+    question = ur ? "اسٹور کا نام اوپر لگانا ہے؟" : "Put the store name on top?";
+    options = [
+      { key: "Y", label: ur ? "ہاں، نام کے ساتھ" : "Yes, with store name", icon: Store, primary: lastHeader, run: () => finish(true) },
+      { key: "N", label: ur ? "نہیں، نام کے بغیر" : "No, without name", icon: X, primary: !lastHeader, run: () => finish(false) },
+    ];
+  }
+
+  return (
+    <DialogContent
+      className="sm:max-w-md rounded-2xl"
+      onKeyDown={(event) => {
+        const k = event.key.toUpperCase();
+        const match = options.find((o) => o.key === k || (k === "T" && o.key === "1") || (k === "A" && o.key === "2"));
+        if (match) { event.preventDefault(); match.run(); }
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>{title ?? (ur ? "پرنٹ" : "Print")}</DialogTitle>
+        <DialogDescription>
+          {ur ? `مرحلہ ${stepNo} / ${steps.length} — بٹن دبائیں یا ${options.map((o) => o.key).join(" / ")} · Esc منسوخ` : `Step ${stepNo} of ${steps.length} — click a button or press ${options.map((o) => o.key).join(" / ")} · Esc cancel`}
+        </DialogDescription>
+      </DialogHeader>
+      <p className="text-lg font-bold">{question}</p>
+      <div className="grid grid-cols-2 gap-3">
+        {options.map((o) => (
+          <button
+            key={`${step}-${o.key}`}
+            type="button"
+            autoFocus={o.primary}
+            onClick={o.run}
+            className={cn(
+              "flex flex-col items-center gap-1.5 rounded-xl border-2 p-4 text-center font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900",
+              o.primary
+                ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
+                : "border-zinc-200 hover:border-emerald-400 hover:bg-emerald-50 dark:border-zinc-700 dark:hover:bg-emerald-950/30"
+            )}
+          >
+            <o.icon className="h-6 w-6" />
+            <span>{o.key} · {o.label}</span>
+            {o.hint && <span className={cn("text-xs font-normal", o.primary ? "text-white/80" : "text-zinc-500")}>{o.hint}</span>}
+          </button>
+        ))}
+      </div>
+    </DialogContent>
   );
 }

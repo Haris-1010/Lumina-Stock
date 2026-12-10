@@ -4,8 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { WifiOff, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
-import { PrintFormatDialog } from "@/components/print/print-format-dialog";
-import type { PrintFormat } from "@/lib/invoice-document";
+import { PrintFormatDialog, type PrintChoice } from "@/components/print/print-format-dialog";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { withUrduMeaning } from "@/lib/urdu-glossary";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
@@ -79,7 +78,7 @@ export function PurchaseEntry({
   lines: PurchaseEntryLine[];
   onLinesChange: (update: (prev: PurchaseEntryLine[]) => PurchaseEntryLine[]) => void;
   /** Save; with a print choice (from F4's Which print? dialog) the purchase is printed too. */
-  onSave: (print?: { format: PrintFormat; showHeader: boolean }) => void;
+  onSave: (print?: PrintChoice) => void;
   onCancel: () => void;
   isPending: boolean;
   error: string | null;
@@ -614,9 +613,10 @@ export function PurchaseEntry({
       <PrintFormatDialog
         open={askPrint}
         onClose={() => setAskPrint(false)}
-        onChoose={(format, showHeader) => { setAskPrint(false); onSave({ format, showHeader }); }}
+        onDone={(print) => { setAskPrint(false); onSave(print ?? undefined); }}
+        mode="save"
         ur={ur}
-        title={ur ? "خریداری محفوظ اور پرنٹ" : "Save & print purchase"}
+        title={ur ? "خریداری محفوظ کریں" : "Save purchase"}
       />
     </div>
   );

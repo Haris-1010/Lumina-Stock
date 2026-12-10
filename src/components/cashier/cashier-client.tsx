@@ -33,7 +33,7 @@ import { useOnlineStatus } from "@/hooks/use-online-status";
 import { SALE_PAGE, formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
 import { setFocusMode, useFocusMode } from "@/lib/focus-mode";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
-import { PrintFormatDialog } from "@/components/print/print-format-dialog";
+import { PrintFormatDialog, type PrintChoice } from "@/components/print/print-format-dialog";
 import type { PrintFormat } from "@/lib/invoice-document";
 import { openPrintWindow, printDocInWindow, saleReceiptAsInvoice } from "@/lib/print-docs";
 import {
@@ -1240,7 +1240,7 @@ export function CashierClient({
   }
 
   /** Save the bill; with a print choice (from F4's Which print? dialog) it is printed too. */
-  function handleCheckout(print: { format: PrintFormat; showHeader: boolean } | null = null) {
+  function handleCheckout(print: PrintChoice | null = null) {
     const printFormat = print?.format ?? null;
     if (checkoutLock.current || isPending) return;
     if (cart.length === 0) {
@@ -1515,12 +1515,12 @@ export function CashierClient({
   }
 
   /** Which print? dialog: for saving the current bill (F4) or reprinting a saved one */
-  function choosePrintFormat(format: PrintFormat, showHeader: boolean) {
+  function choosePrintFormat(print: PrintChoice | null) {
     const ask = printAsk;
     setPrintAsk(null);
     if (!ask) return;
-    if (ask.kind === "checkout") handleCheckout({ format, showHeader });
-    else void printReceipt(ask.receipt, format, showHeader, openPrintWindow(format));
+    if (ask.kind === "checkout") handleCheckout(print);
+    else if (print) void printReceipt(ask.receipt, print.format, print.showHeader, openPrintWindow(print.format));
   }
 
   return (
@@ -2482,9 +2482,10 @@ export function CashierClient({
       <PrintFormatDialog
         open={!!printAsk}
         onClose={() => setPrintAsk(null)}
-        onChoose={choosePrintFormat}
+        onDone={choosePrintFormat}
+        mode={printAsk?.kind === "checkout" ? "save" : "print"}
         ur={language === "ur"}
-        title={printAsk?.kind === "checkout" ? (language === "ur" ? "بل محفوظ اور پرنٹ" : "Save & print bill") : undefined}
+        title={printAsk?.kind === "checkout" ? (language === "ur" ? "بل محفوظ کریں" : "Save bill") : undefined}
       />
     </div>
   );
