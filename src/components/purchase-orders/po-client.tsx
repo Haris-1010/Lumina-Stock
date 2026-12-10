@@ -388,7 +388,8 @@ export function PurchaseOrdersClient({
   if (createOpen) {
     return (
       <PurchaseEntry
-        title={editingPO ? `${language === "ur" ? "ترمیم" : "Edit"} ${editingPO.poNumber}` : (language === "ur" ? "نئی خریداری" : "New purchase")}
+        lastNumber={purchaseOrders.reduce<PurchaseOrder | null>((latest, po) => (!latest || new Date(po.createdAt) > new Date(latest.createdAt) ? po : latest), null)?.poNumber ?? null}
+        title={editingPO ? `${language === "ur" ? "ترمیم" : "Edit"} ${editingPO.poNumber}` : (language === "ur" ? "خریداری انوائس" : "Purchase Invoice")}
         suppliers={suppliers}
         products={products}
         lastPurchaseByProduct={lastPurchaseByProduct}

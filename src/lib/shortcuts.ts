@@ -26,6 +26,7 @@ export type ShortcutId =
   | "po.supplier"
   | "po.removeLine"
   | "po.changeCost"
+  | "po.infoRow"
   | "po.expand";
 
 export interface ShortcutDefinition {
@@ -67,6 +68,7 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "po.supplier", page: PURCHASE_PAGE, label: { en: "Change supplier", ur: "سپلائر تبدیل کریں" }, defaultCombo: "Alt+S" },
   { id: "po.removeLine", page: PURCHASE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
   { id: "po.changeCost", page: PURCHASE_PAGE, label: { en: "Change cost of the selected line", ur: "منتخب لائن کی لاگت تبدیل کریں" }, defaultCombo: "Alt+C" },
+  { id: "po.infoRow", page: PURCHASE_PAGE, label: { en: "Show / hide info row (last purchase rate & date, stock)", ur: "معلومات کی لائن دکھائیں / چھپائیں (پچھلی خریداری کا ریٹ اور تاریخ، اسٹاک)" }, defaultCombo: "Alt+I" },
 ];
 
 export const FIXED_SHORTCUTS: FixedShortcut[] = [
@@ -78,7 +80,7 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
   { page: SALE_PAGE, keys: "Esc", label: { en: "Close the list / cancel a cost change", ur: "لسٹ بند کریں / لاگت کی تبدیلی منسوخ" } },
   { page: PURCHASE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
   { page: PURCHASE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / supplier list", ur: "پروڈکٹ / سپلائر لسٹ میں اوپر نیچے" } },
-  { page: PURCHASE_PAGE, keys: "Enter", label: { en: "Add the highlighted product · in a line: Cost → Qty → done", ur: "منتخب پروڈکٹ شامل کریں · لائن میں: لاگت ← مقدار ← مکمل" } },
+  { page: PURCHASE_PAGE, keys: "Enter", label: { en: "Add the highlighted product · in a line: Cost → Qty → new line", ur: "منتخب پروڈکٹ شامل کریں · لائن میں: لاگت ← مقدار ← نئی لائن" } },
   { page: PURCHASE_PAGE, keys: "Esc", label: { en: "Close the list / leave the purchase screen", ur: "لسٹ بند کریں / خریداری اسکرین سے باہر" } },
   { page: EVERYWHERE, keys: "Esc", label: { en: "Close the open window / help panel", ur: "کھلی ونڈو / مدد بند کریں" } },
 ];
