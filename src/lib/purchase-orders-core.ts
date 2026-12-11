@@ -9,8 +9,8 @@ export type POLine = { productId: string; quantity: number; cost: number };
 type Tx = Prisma.TransactionClient;
 
 /**
- * Next PO number for the store: a running count padded to 3 digits
- * (001, 002, … 999, 1000). Deleted POs keep their number so it is never reused.
+ * Next PO number for the store: a 6-digit running number (000001, 000002 …).
+ * Deleted POs keep their number so it is never reused.
  */
 export async function nextPONumber(tx: Tx, organizationId: string): Promise<string> {
   const rows = await tx.purchaseOrder.findMany({
@@ -21,7 +21,7 @@ export async function nextPONumber(tx: Tx, organizationId: string): Promise<stri
     const n = /^\d+$/.test(row.poNumber) ? Number.parseInt(row.poNumber, 10) : 0;
     return n > max ? n : max;
   }, 0);
-  return String(highest + 1).padStart(3, "0");
+  return String(highest + 1).padStart(6, "0");
 }
 
 /** Add a PO's lines to stock and log each one. */

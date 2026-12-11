@@ -117,6 +117,16 @@ function toDateInputValue(date: Date) {
 const DOS_INPUT =
   "h-7 rounded-md bg-white px-1.5 py-0 text-sm shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-zinc-900 dark:focus-visible:ring-emerald-500";
 
+/** Rate / Qty / Disc% boxes in a bill line: large digits, no border or padding around them. */
+const LINE_INPUT =
+  "h-8 rounded-sm border-0 bg-transparent px-0.5 py-0 text-lg font-semibold tabular-nums shadow-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:bg-zinc-900 dark:focus-visible:ring-emerald-500";
+
+/** Product list columns: product · company · rate · stock, with clear space between them. */
+const PICKER_COLUMNS = "grid grid-cols-[minmax(0,1fr)_minmax(120px,220px)_110px_90px] gap-x-8";
+
+/** The bill line the cursor is on. */
+const WORKING_LINE = "bg-sky-100 dark:bg-sky-900/40";
+
 const noSubscribe = () => () => {};
 function todayDdMmYyyy() {
   const d = new Date();
@@ -133,11 +143,6 @@ function formatShortDate(value: string | null | undefined) {
 function saleUnitMultiplier(saleUnit: CashierSaleUnit) {
   if (saleUnit === "DOZEN") return 12;
   if (saleUnit === "KG") return 1;
-  return 1;
-}
-
-function quantityStepForSaleUnit(saleUnit: CashierSaleUnit) {
-  if (saleUnit === "KG") return 0.25;
   return 1;
 }
 
@@ -253,6 +258,15 @@ export function CashierClient({
   const [quantityDraftByProductId, setQuantityDraftByProductId] = useState<
     Record<string, string>
   >({});
+  // Rate and Disc% being typed: the bill (and NET) changes only when the box is finished (Enter / leaving it)
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [discountDrafts, setDiscountDrafts] = useState<Record<string, string>>({});
+  const priceDraftsRef = useRef<Record<string, string>>({});
+  const discountDraftsRef = useRef<Record<string, string>>({});
+  // Rate entered below the purchase (cost) price: ask before using it
+  const [lowPriceAsk, setLowPriceAsk] = useState<{ productId: string; price: number; next: "qty" | null } | null>(null);
+  // Where the cursor was before Tab opened the product list — it goes back there if the product is already in the bill
+  const returnFocusRef = useRef<HTMLElement | null>(null);
 
 
   // Customer selector
@@ -293,7 +307,7 @@ export function CashierClient({
 
   // Information the customer should not see on the screen — hidden until the cashier presses its key
   const [showProfit, setShowProfit] = useState(false);
-  const [showCost, setShowCost] = useState(false);
+  const [showCost, setShowCost] = useState(true);
   const [showPrevious, setShowPrevious] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [printAsk, setPrintAsk] = useState<{ kind: "checkout" } | { kind: "receipt"; receipt: CashierSaleReceipt } | null>(null);
@@ -303,7 +317,7 @@ export function CashierClient({
   // Date on the counter screen — read on the client only, so it is the shop PC's date
   const todayLabel = useSyncExternalStore(noSubscribe, todayDdMmYyyy, () => "");
   // "This product has been entered at line N" — shown for a moment when a product is added again
-  const [dupWarning, setDupWarning] = useState<{ productId: string; lineNumber: number; quantity: number } | null>(null);
+  const [dupWarning, setDupWarning] = useState<{ productId: string; lineNumber: number } | null>(null);
   useEffect(() => {
     if (!dupWarning) return;
     const timer = setTimeout(() => setDupWarning(null), 2500);
@@ -438,6 +452,12 @@ export function CashierClient({
 
   /** Tab: open the product list. It never opens by itself after a line is finished. */
   function openProductPicker() {
+    const current = document.activeElement;
+    if (current instanceof HTMLElement && current !== searchRef.current && current !== document.body) {
+      returnFocusRef.current = current;
+    } else if (current !== searchRef.current) {
+      returnFocusRef.current = null;
+    }
     setShowHeldBills(false);
     setShowCustomerDropdown(false);
     setEditingCustomer(false);
@@ -471,11 +491,27 @@ export function CashierClient({
 
   function selectProduct(product: CashierProduct) {
     if (checkoutLock.current) return;
+    const alreadyInBill = cart.some((line) => line.productId === product.id);
     addProductToCart(product);
     setSearch("");
     setHighlightedProduct(0);
     setProductKeyboardSelection(false);
     setShowProductDropdown(false);
+    if (alreadyInBill) {
+      // Already on the bill: only the message shows; the cursor goes back to where it was
+      const back = returnFocusRef.current;
+      returnFocusRef.current = null;
+      requestAnimationFrame(() => {
+        if (back && back.isConnected) {
+          back.focus();
+          if (back instanceof HTMLInputElement) back.select();
+        } else {
+          focusField(searchRef.current);
+        }
+      });
+      return;
+    }
+    returnFocusRef.current = null;
     requestAnimationFrame(() => focusField(priceRefs.current[product.id]));
   }
   const cartSectionRef = useRef<HTMLDivElement>(null);
@@ -737,13 +773,16 @@ export function CashierClient({
 
   const filteredProducts = useMemo(() => {
     const normalized = search.trim().toLowerCase();
+    // Out-of-stock products are not offered on a sale
+    const inStock = products.filter((product) => product.currentStock > 0);
     const list = normalized
-      ? products.filter(
+      ? inStock.filter(
           (product) =>
             product.name.toLowerCase().includes(normalized) ||
-            product.sku.toLowerCase().includes(normalized)
+            product.sku.toLowerCase().includes(normalized) ||
+            product.category.toLowerCase().includes(normalized)
         )
-      : products;
+      : inStock;
 
     return list.slice(0, 200);
   }, [products, search]);
@@ -899,41 +938,28 @@ export function CashierClient({
 
   function addProductToCart(product: CashierProduct) {
     const existing = cart.find((line) => line.productId === product.id);
-    setActiveLineId(product.id);
-    if (!existing) {
+    if (existing) {
+      // Already on the bill: say on which line, but do not change its quantity or the line being worked on
       setFeedback(null);
-      setCart((prev) => [
-        ...prev,
-        {
-          productId: product.id,
-          sku: product.sku,
-          name: product.name,
-          quantity: 1,
-          unitPrice: toMoney(product.sellingPrice),
-          costPrice: toMoney(product.costPrice ?? 0),
-          saleUnit: "UNIT",
-          maxStock: product.currentStock + (editingSale?.lines.find((l) => l.productId === product.id)?.stockUnitsInBill ?? 0),
-          discountPct: 0,
-        },
-      ]);
+      setDupWarning({ productId: product.id, lineNumber: cart.indexOf(existing) + 1 });
       return;
     }
-
-    const step = quantityStepForSaleUnit(existing.saleUnit);
-    const nextQuantity = normalizeEnteredQuantity(
-      existing.saleUnit,
-      existing.quantity + step
-    );
-
-    const nextStockUsed = toStockUnits(existing.saleUnit, nextQuantity);
+    setActiveLineId(product.id);
     setFeedback(null);
-    setDupWarning({ productId: product.id, lineNumber: cart.indexOf(existing) + 1, quantity: nextQuantity });
-    clearQuantityDraft(product.id);
-    setCart((prev) =>
-      prev.map((line) =>
-        line.productId === product.id ? { ...line, quantity: nextQuantity } : line
-      )
-    );
+    setCart((prev) => [
+      ...prev,
+      {
+        productId: product.id,
+        sku: product.sku,
+        name: product.name,
+        quantity: 1,
+        unitPrice: toMoney(product.sellingPrice),
+        costPrice: toMoney(product.costPrice ?? 0),
+        saleUnit: "UNIT",
+        maxStock: product.currentStock + (editingSale?.lines.find((l) => l.productId === product.id)?.stockUnitsInBill ?? 0),
+        discountPct: 0,
+      },
+    ]);
   }
 
   function updateQuantityDraft(productId: string, value: string) {
@@ -979,15 +1005,97 @@ export function CashierClient({
     );
   }
 
-  function updateUnitPrice(productId: string, value: string) {
-    const parsed = Number.parseFloat(value);
-    const normalized = Number.isFinite(parsed) ? toMoney(Math.max(0, parsed)) : 0;
+  function setDraft(
+    ref: React.RefObject<Record<string, string>>,
+    setState: React.Dispatch<React.SetStateAction<Record<string, string>>>,
+    productId: string,
+    value: string | undefined
+  ) {
+    const next = { ...ref.current };
+    if (value === undefined) delete next[productId];
+    else next[productId] = value;
+    ref.current = next;
+    setState(next);
+  }
 
+  function setUnitPrice(productId: string, price: number) {
     setCart((prev) =>
       prev.map((line) =>
-        line.productId === productId ? { ...line, unitPrice: normalized } : line
+        line.productId === productId ? { ...line, unitPrice: toMoney(Math.max(0, price)) } : line
       )
     );
+  }
+
+  /** Purchase (cost) price of one sale unit of this line. */
+  function costPerSaleUnit(line: CartLine) {
+    return toMoney(line.costPrice * toStockUnits(line.saleUnit, 1));
+  }
+
+  /** The product's normal selling price for one sale unit of this line. */
+  function defaultPriceFor(line: CartLine) {
+    const product = products.find((p) => p.id === line.productId);
+    if (!product) return line.unitPrice;
+    return toMoney(product.sellingPrice * toStockUnits(line.saleUnit, 1));
+  }
+
+  /**
+   * The rate box is finished (Enter or leaving it): put the typed rate on the bill.
+   * Below the purchase price it asks first. Returns false when it is waiting for that answer.
+   */
+  function commitPriceDraft(productId: string, next: "qty" | null = null): boolean {
+    const draft = priceDraftsRef.current[productId];
+    if (draft === undefined) return true;
+    setDraft(priceDraftsRef, setPriceDrafts, productId, undefined);
+    const line = cart.find((l) => l.productId === productId);
+    if (!line) return true;
+    const parsed = Number.parseFloat(draft);
+    if (draft.trim() === "" || !Number.isFinite(parsed)) return true; // keep the old rate
+    const price = toMoney(Math.max(0, parsed));
+    if (price === line.unitPrice) return true;
+    const cost = costPerSaleUnit(line);
+    if (cost > 0 && price < cost) {
+      setLowPriceAsk({ productId, price, next });
+      return false;
+    }
+    setUnitPrice(productId, price);
+    return true;
+  }
+
+  /** Answer to "rate is below the purchase price": yes keeps it, no puts the normal selling price back. */
+  function answerLowPrice(keep: boolean) {
+    const ask = lowPriceAsk;
+    setLowPriceAsk(null);
+    if (!ask) return;
+    const line = cart.find((l) => l.productId === ask.productId);
+    if (!line) return;
+    setUnitPrice(ask.productId, keep ? ask.price : defaultPriceFor(line));
+    setActiveLineId(ask.productId);
+    requestAnimationFrame(() =>
+      focusField(ask.next === "qty" ? quantityRefs.current[ask.productId] : priceRefs.current[ask.productId])
+    );
+  }
+
+  /** The Disc% box is finished: put the typed discount on the bill. */
+  function commitDiscountDraft(productId: string) {
+    const draft = discountDraftsRef.current[productId];
+    if (draft === undefined) return;
+    setDraft(discountDraftsRef, setDiscountDrafts, productId, undefined);
+    const parsed = Number.parseFloat(draft);
+    const normalized = Number.isFinite(parsed) ? Math.min(100, Math.max(0, Math.round(parsed))) : 0;
+    setCart((prev) =>
+      prev.map((line) =>
+        line.productId === productId ? { ...line, discountPct: normalized } : line
+      )
+    );
+  }
+
+  /** Before saving or holding: put every half-typed rate / discount on the bill. False if a question is open. */
+  function flushLineDrafts(): boolean {
+    for (const productId of Object.keys(discountDraftsRef.current)) commitDiscountDraft(productId);
+    for (const productId of Object.keys(priceDraftsRef.current)) {
+      if (!commitPriceDraft(productId)) return false;
+    }
+    return true;
   }
 
   function applyPreviousPrice(productId: string) {
@@ -996,19 +1104,6 @@ export function CashierClient({
     setCart((prev) =>
       prev.map((line) =>
         line.productId === productId ? { ...line, unitPrice: toMoney(price) } : line
-      )
-    );
-  }
-
-  function updateDiscountPct(productId: string, value: string) {
-    const parsed = Number.parseFloat(value);
-    const normalized = Number.isFinite(parsed)
-      ? Math.min(100, Math.max(0, Math.round(parsed)))
-      : 0;
-
-    setCart((prev) =>
-      prev.map((line) =>
-        line.productId === productId ? { ...line, discountPct: normalized } : line
       )
     );
   }
@@ -1024,6 +1119,11 @@ export function CashierClient({
     setHighlightedProduct(0);
     setProductKeyboardSelection(false);
     setQuantityDraftByProductId({});
+    priceDraftsRef.current = {};
+    discountDraftsRef.current = {};
+    setPriceDrafts({});
+    setDiscountDrafts({});
+    setLowPriceAsk(null);
     setSelectedCustomer(null);
     setEditingCustomer(false);
     setCustomerSearch("");
@@ -1148,7 +1248,14 @@ export function CashierClient({
       cart: cart.map((line) => {
         const draft = quantityDraftByProductId[line.productId];
         const parsed = draft !== undefined ? Number.parseFloat(draft) : NaN;
-        return Number.isFinite(parsed) && parsed > 0 ? { ...line, quantity: normalizeEnteredQuantity(line.saleUnit, parsed) } : line;
+        const priceDraft = Number.parseFloat(priceDraftsRef.current[line.productId] ?? "");
+        const discDraft = Number.parseFloat(discountDraftsRef.current[line.productId] ?? "");
+        return {
+          ...line,
+          ...(Number.isFinite(parsed) && parsed > 0 ? { quantity: normalizeEnteredQuantity(line.saleUnit, parsed) } : {}),
+          ...(Number.isFinite(priceDraft) && priceDraft >= 0 ? { unitPrice: toMoney(priceDraft) } : {}),
+          ...(Number.isFinite(discDraft) ? { discountPct: Math.min(100, Math.max(0, Math.round(discDraft))) } : {}),
+        };
       }),
     };
   }
@@ -1278,7 +1385,8 @@ export function CashierClient({
       document.getElementById(`product-option-${next}`)?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (!showProductDropdown) { setShowProductDropdown(true); return; }
+      // Only Tab (or typing) opens the product list; Enter does not
+      if (!showProductDropdown) return;
       const match = filteredProducts[highlightedProduct];
       if (match) selectProduct(match);
       else if (canEditInventory && search.trim()) openAddProduct();
@@ -1535,6 +1643,7 @@ export function CashierClient({
       checkout: () => {
         if (checkoutLock.current || isPending) return;
         if (cart.length === 0) { setFeedback({ type: "error", message: labels.addAtLeastOne }); return; }
+        if (!flushLineDrafts()) return;
         setPrintAsk({ kind: "checkout" });
       },
       hold: () => { if (cart.length > 0 && !isPending && !editingSale) holdCurrentBill(); },
@@ -2067,6 +2176,9 @@ export function CashierClient({
                     const lineDiscountAmt = toMoney(lineGross * line.discountPct / 100);
                     const lineNet = toMoney(lineGross - lineDiscountAmt);
                     const isActive = activeLine?.productId === line.productId;
+                    const isWorking = activeLineId === line.productId;
+                    const typedPrice = Number.parseFloat(priceDrafts[line.productId] ?? "");
+                    const shownCost = costPerSaleUnit(line);
 
                     return (
                       <div
@@ -2074,10 +2186,14 @@ export function CashierClient({
                         onFocusCapture={() => setActiveLineId(line.productId)}
                         onPointerDown={() => setActiveLineId(line.productId)}
                         style={{ gridTemplateColumns: cartGridColumns }}
-                        className={cn("grid items-center gap-2 px-3 py-0.5", dupWarning?.productId === line.productId && "bg-purple-100 dark:bg-purple-900/40")}
+                        className={cn(
+                          "grid items-center gap-2 px-3 py-0.5",
+                          isWorking && WORKING_LINE,
+                          dupWarning?.productId === line.productId && "bg-purple-100 dark:bg-purple-900/40"
+                        )}
                       >
                         <p className="min-w-0 truncate">
-                          <span className={cn("px-1", isActive ? "bg-emerald-100 dark:bg-emerald-900/40" : "")}>{line.sku || "—"}</span>{" "}
+                          <span className={cn("px-1", isActive && !isWorking ? "bg-emerald-100 dark:bg-emerald-900/40" : "")}>{line.sku || "—"}</span>{" "}
                           <span className="font-bold uppercase">{withUrduMeaning(line.name, language)}</span>
                         </p>
 
@@ -2114,12 +2230,22 @@ export function CashierClient({
                             }
                             if (event.key === "Enter") {
                               event.preventDefault();
-                              focusField(quantityRefs.current[line.productId]);
+                              // Rate finished: it goes on the bill now (asks first if below the purchase price)
+                              if (commitPriceDraft(line.productId, "qty")) focusField(quantityRefs.current[line.productId]);
+                            }
+                            if (event.key === "Escape" && line.productId in priceDraftsRef.current) {
+                              event.preventDefault();
+                              setDraft(priceDraftsRef, setPriceDrafts, line.productId, undefined);
                             }
                           }}
-                          value={line.unitPrice}
-                          onChange={(event) => updateUnitPrice(line.productId, event.target.value)}
-                          className={cn(DOS_INPUT, "text-right")}
+                          value={priceDrafts[line.productId] ?? line.unitPrice}
+                          onChange={(event) => setDraft(priceDraftsRef, setPriceDrafts, line.productId, event.target.value)}
+                          onBlur={() => commitPriceDraft(line.productId)}
+                          className={cn(
+                            LINE_INPUT,
+                            "text-right",
+                            shownCost > 0 && (Number.isFinite(typedPrice) ? typedPrice : line.unitPrice) < shownCost && "text-rose-600 dark:text-rose-400"
+                          )}
                           aria-label={labels.unitPrice}
                           title={labels.unitPrice}
                         />
@@ -2144,7 +2270,7 @@ export function CashierClient({
                               focusField(discountRefs.current[line.productId]);
                             }
                           }}
-                          className={cn(DOS_INPUT, "text-center")}
+                          className={cn(LINE_INPUT, "text-center")}
                           aria-label={labels.qty}
                         />
 
@@ -2165,25 +2291,27 @@ export function CashierClient({
                             if (event.key === "Enter") {
                               // Line finished: go to the new empty line below to enter the next product
                               event.preventDefault();
+                              commitDiscountDraft(line.productId);
                               setActiveLineId(null);
                               setShowProductDropdown(false);
                               focusField(searchRef.current);
                               searchRef.current?.scrollIntoView({ block: "nearest" });
                             }
                           }}
-                          value={line.discountPct > 0 ? line.discountPct : ""}
+                          value={discountDrafts[line.productId] ?? (line.discountPct > 0 ? line.discountPct : "")}
                           placeholder="0.00%"
-                          onChange={(event) => updateDiscountPct(line.productId, event.target.value)}
-                          className={cn(DOS_INPUT, "text-center ")}
+                          onChange={(event) => setDraft(discountDraftsRef, setDiscountDrafts, line.productId, event.target.value)}
+                          onBlur={() => commitDiscountDraft(line.productId)}
+                          className={cn(LINE_INPUT, "text-center")}
                           aria-label={labels.discount}
                           title={labels.discount}
                         />
 
                         <div className="text-right leading-tight tabular-nums">
                           {line.discountPct > 0 && (
-                            <p className="text-[10px] text-zinc-500 line-through">{formatMoney(lineGross)}</p>
+                            <p className="text-xs text-zinc-500 line-through">{formatMoney(lineGross)}</p>
                           )}
-                          <p className="font-bold">{formatMoney(lineNet)}</p>
+                          <p className="text-lg font-bold">{formatMoney(lineNet)}</p>
                         </div>
 
                       </div>
@@ -2195,7 +2323,7 @@ export function CashierClient({
                 "flex min-w-0 gap-2",
                 showProductDropdown
                   ? "fixed inset-0 z-50 flex-col bg-white p-4 dark:bg-zinc-950"
-                  : "relative items-center bg-emerald-50/70 px-3 py-1 dark:bg-emerald-950/20"
+                  : "relative items-center bg-emerald-50/70 px-3 py-1 focus-within:bg-sky-100 dark:bg-emerald-950/20 dark:focus-within:bg-sky-900/40"
               )}
               onBlur={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node)) {
@@ -2238,8 +2366,9 @@ export function CashierClient({
               {showProductDropdown && (
                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
                   {filteredProducts.length > 0 && (
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto_64px] gap-3 bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                    <div className={cn(PICKER_COLUMNS, "bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300")}>
                       <span>{language === "ur" ? "پروڈکٹ" : "PRODUCT"}</span>
+                      <span>{language === "ur" ? "کمپنی" : "COMPANY"}</span>
                       <span className="text-right">{language === "ur" ? "قیمت" : "RATE"}</span>
                       <span className="text-right">{language === "ur" ? "اسٹاک" : "STOCK"}</span>
                     </div>
@@ -2261,7 +2390,6 @@ export function CashierClient({
                   ) : (
                     <div id="product-results" role="listbox" aria-label="Products" className="min-h-0 flex-1 overflow-y-auto custom-scrollbar [scrollbar-gutter:stable]">
                       {filteredProducts.map((product, index) => {
-                        const isOut = product.currentStock <= 0;
                         const isHighlighted = productKeyboardSelection && index === highlightedProduct;
                         return (
                           <div
@@ -2272,17 +2400,18 @@ export function CashierClient({
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={() => selectProduct(product)}
                             className={cn(
-                              "grid cursor-pointer grid-cols-[minmax(0,1fr)_auto_64px] items-center gap-3 border-b border-zinc-100 px-2 py-1 dark:border-zinc-800",
+                              PICKER_COLUMNS,
+                              "cursor-pointer items-center border-b border-zinc-100 px-2 py-1 dark:border-zinc-800",
                               isHighlighted ? "bg-emerald-100 dark:bg-emerald-900/40" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
                             )}
                           >
                             <p className="truncate">
                               <span className="font-mono">{product.sku}</span>{" "}
                               <span className="font-bold uppercase">{withUrduMeaning(product.name, language)}</span>
-                              <span className={cn("ml-2 text-xs", isHighlighted ? "text-zinc-500" : "text-zinc-500")}>{withUrduMeaning(product.category, language)}</span>
                             </p>
+                            <span className="truncate text-zinc-600 dark:text-zinc-300">{product.category ? withUrduMeaning(product.category, language) : "—"}</span>
                             <span className="text-right font-bold tabular-nums">{formatMoney(product.sellingPrice)}</span>
-                            <span className={cn("text-right font-bold tabular-nums", isOut ? ("text-rose-600 dark:text-rose-400") : "")} title={labels.stock}>
+                            <span className="text-right font-bold tabular-nums" title={labels.stock}>
                               {product.currentStock}
                             </span>
                           </div>
@@ -2301,11 +2430,63 @@ export function CashierClient({
             {dupWarning && (
               <div role="alert" className="pointer-events-none absolute left-1/2 top-8 z-40 w-[min(92%,560px)] -translate-x-1/2 border-2 rounded-lg border-purple-300 bg-purple-600 px-4 py-2 text-white shadow-[6px_6px_0_rgba(0,0,0,0.6)]">
                 {language === "ur"
-                  ? `یہ پروڈکٹ پہلے ہی درج ہے... لائن ${dupWarning.lineNumber} پر — تعداد ${dupWarning.quantity} کر دی گئی`
-                  : `This Product Code Has Been Entered... AT ${dupWarning.lineNumber}  (qty now ${dupWarning.quantity})`}
+                  ? `یہ پروڈکٹ پہلے ہی درج ہے... لائن ${dupWarning.lineNumber} پر`
+                  : `This Product Code Has Been Entered... AT ${dupWarning.lineNumber}`}
               </div>
             )}
           </div>
+
+          {/* ── Rate below the purchase price: Yes keeps it, No puts the normal selling price back ── */}
+          {lowPriceAsk && (() => {
+            const askLine = cart.find((l) => l.productId === lowPriceAsk.productId);
+            if (!askLine) return null;
+            const ur = language === "ur";
+            return (
+              <div className="relative">
+                <div
+                  role="dialog"
+                  aria-label={ur ? "قیمت خریداری سے کم ہے" : "Price is below the purchase price"}
+                  className="absolute bottom-2 right-3 z-40 w-80 rounded-xl border border-rose-200 bg-white p-3 shadow-xl dark:border-rose-900/60 dark:bg-zinc-900"
+                  onKeyDown={(event) => {
+                    const key = event.key.toUpperCase();
+                    if (event.key === "Escape" || key === "N") { event.preventDefault(); event.stopPropagation(); answerLowPrice(false); return; }
+                    if (key === "Y") { event.preventDefault(); answerLowPrice(true); return; }
+                    if (event.key.startsWith("Arrow")) {
+                      event.preventDefault();
+                      const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+                      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                      buttons[(index + 1) % buttons.length]?.focus();
+                    }
+                  }}
+                >
+                  <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                    {ur ? "یہ قیمت خریداری سے کم ہے۔ جاری رکھیں؟" : "This price is below the purchase price. Continue?"}
+                  </p>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    {withUrduMeaning(askLine.name, language)}: {formatMoney(lowPriceAsk.price)} &lt; {formatMoney(costPerSaleUnit(askLine))}
+                  </p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => answerLowPrice(true)}
+                      className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:ring-offset-zinc-900"
+                    >
+                      Y · {ur ? "ہاں" : "Yes"}
+                    </button>
+                    <button
+                      type="button"
+                      autoFocus
+                      onClick={() => answerLowPrice(false)}
+                      className="rounded-lg border border-emerald-600 bg-emerald-600 px-2 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
+                    >
+                      N · {ur ? "نہیں" : "No"} ({formatMoney(defaultPriceFor(askLine))})
+                    </button>
+                  </div>
+                  <p className="mt-2 text-[11px] text-zinc-400">{ur ? "نہیں = عام قیمت لگ جائے گی · ← → اور Enter" : "No puts the normal selling price · ← → and Enter"}</p>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ── F4: save? print? printer? title? — boxes at the bottom of the bill ── */}
           {printAsk?.kind === "checkout" && (
@@ -2386,8 +2567,7 @@ export function CashierClient({
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-zinc-100 px-3 py-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
             <span>Pack: {activeLine ? (activeLine.saleUnit === "KG" ? "KG" : language === "ur" ? "عدد" : "UNIT") : ""}</span>
             {activeLine && showCost && (
-                <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت" : "Cost of this item"}>
-                  <span>{language === "ur" ? "لاگت:" : "Cost:"}</span>
+                <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت · منافع %" : "Cost of this item · profit %"}>
                   {canEditInventory ? (
                     <Input
                       type="number"
@@ -2415,6 +2595,11 @@ export function CashierClient({
                     />
                   ) : (
                     <span>{formatMoney(activeLine.costPrice)}</span>
+                  )}
+                  {activeLineCost > 0 && (
+                    <span className={cn("font-bold tabular-nums", activeLineProfit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+                      ({activeLineProfit >= 0 ? "+" : ""}{(activeLineProfit / activeLineCost * 100).toFixed(1)}%)
+                    </span>
                   )}
                 </span>
             )}

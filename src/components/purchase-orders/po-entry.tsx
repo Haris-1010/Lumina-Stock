@@ -19,6 +19,13 @@ const WALK_IN_SUPPLIER = "Walk-in Supplier";
 const BOX =
   "h-7 rounded-md bg-white px-1.5 py-0 text-sm shadow-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-zinc-900 dark:focus-visible:ring-emerald-500";
 
+/** Rate / Qty boxes in a purchase line: large digits, no border or padding around them. */
+const LINE_BOX =
+  "h-8 rounded-sm border-0 bg-transparent px-0.5 py-0 text-lg font-semibold tabular-nums shadow-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:bg-zinc-900 dark:focus-visible:ring-emerald-500";
+
+/** Product list columns: product · company · cost · stock, with clear space between them. */
+const PICKER_COLUMNS = "grid grid-cols-[minmax(0,1fr)_minmax(120px,220px)_110px_90px] gap-x-8";
+
 const noSubscribe = () => () => {};
 function todayDdMmYyyy() {
   const d = new Date();
@@ -99,7 +106,7 @@ export function PurchaseEntry({
   useEffect(() => { setFocusMode(true); }, []);
   const todayLabel = useSyncExternalStore(noSubscribe, todayDdMmYyyy, () => "");
   // "This product has been entered at line N" — shown for a moment when a product is added again
-  const [dupWarning, setDupWarning] = useState<{ productId: string; lineNumber: number; quantity: number } | null>(null);
+  const [dupWarning, setDupWarning] = useState<{ productId: string; lineNumber: number } | null>(null);
   useEffect(() => {
     if (!dupWarning) return;
     const timer = setTimeout(() => setDupWarning(null), 2500);
@@ -116,6 +123,10 @@ export function PurchaseEntry({
   const [highlightedProduct, setHighlightedProduct] = useState(0);
   const [keyboardSelection, setKeyboardSelection] = useState(false);
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
+  // Rate / Qty being typed: the line (and NET) changes only when the box is finished (Enter / leaving it)
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Where the cursor was before Tab opened the product list — it goes back there if the product is already added
+  const returnFocusRef = useRef<HTMLElement | null>(null);
 
   const supplierRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -160,6 +171,12 @@ export function PurchaseEntry({
   }
 
   function openProductPicker() {
+    const current = document.activeElement;
+    if (current instanceof HTMLElement && current !== searchRef.current && current !== document.body) {
+      returnFocusRef.current = current;
+    } else if (current !== searchRef.current) {
+      returnFocusRef.current = null;
+    }
     setShowSupplierList(false);
     setEditingSupplier(false);
     setShowProductList(true);
@@ -175,21 +192,29 @@ export function PurchaseEntry({
   }
 
   function addProduct(product: PurchaseEntryProduct) {
-    setActiveProductId(product.id);
-    const existingIndex = visibleLines.findIndex((l) => l.productId === product.id);
-    if (existingIndex >= 0) {
-      setDupWarning({ productId: product.id, lineNumber: existingIndex + 1, quantity: visibleLines[existingIndex].quantity + 1 });
-    }
-    onLinesChange((prev) => {
-      const clean = prev.filter((l) => l.productId);
-      const existing = clean.find((l) => l.productId === product.id);
-      if (existing) return clean.map((l) => (l.productId === product.id ? { ...l, quantity: l.quantity + 1 } : l));
-      return [...clean, { productId: product.id, quantity: 1, cost: product.costPrice ?? 0 }];
-    });
     setSearch("");
     setHighlightedProduct(0);
     setKeyboardSelection(false);
     setShowProductList(false);
+    const existingIndex = visibleLines.findIndex((l) => l.productId === product.id);
+    if (existingIndex >= 0) {
+      // Already added: only the message shows; the quantity stays and the cursor goes back to where it was
+      setDupWarning({ productId: product.id, lineNumber: existingIndex + 1 });
+      const back = returnFocusRef.current;
+      returnFocusRef.current = null;
+      requestAnimationFrame(() => {
+        if (back && back.isConnected) {
+          back.focus();
+          if (back instanceof HTMLInputElement) back.select();
+        } else {
+          focusField(searchRef.current);
+        }
+      });
+      return;
+    }
+    returnFocusRef.current = null;
+    setActiveProductId(product.id);
+    onLinesChange((prev) => [...prev.filter((l) => l.productId), { productId: product.id, quantity: 1, cost: product.costPrice ?? 0 }]);
     // The new line renders after this update; focus its cost once it exists
     setTimeout(() => focusField(costRefs.current[product.id]), 30);
   }
@@ -214,6 +239,39 @@ export function PurchaseEntry({
     onLinesChange((prev) => prev.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
   }
 
+  const draftsRef = useRef<Record<string, string>>({});
+  function setDraft(key: string, value: string | undefined) {
+    const next = { ...draftsRef.current };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    draftsRef.current = next;
+    setDrafts(next);
+  }
+
+  /** A Rate or Qty box is finished: put what was typed on the line. */
+  function commitDraft(productId: string, field: "cost" | "quantity") {
+    const key = `${field}:${productId}`;
+    const draft = draftsRef.current[key];
+    if (draft === undefined) return;
+    setDraft(key, undefined);
+    if (draft.trim() === "") return;
+    if (field === "cost") {
+      const parsed = Number.parseFloat(draft);
+      if (Number.isFinite(parsed)) updateLine(productId, { cost: Math.max(0, parsed) });
+    } else {
+      const parsed = Number.parseInt(draft, 10);
+      if (Number.isFinite(parsed)) updateLine(productId, { quantity: Math.max(1, parsed) });
+    }
+  }
+
+  /** Before saving: put every half-typed box on its line. */
+  function flushDrafts() {
+    for (const key of Object.keys(draftsRef.current)) {
+      const [field, productId] = key.split(":") as ["cost" | "quantity", string];
+      commitDraft(productId, field);
+    }
+  }
+
   function removeLine(productId: string) {
     onLinesChange((prev) => prev.filter((l) => l.productId !== productId));
     setActiveProductId(null);
@@ -228,7 +286,7 @@ export function PurchaseEntry({
   useEffect(() => {
     actionsRef.current = {
       // F4: save & print — first asks store name on top, Thermal or A4
-      save: () => { if (!isPending && visibleLines.length > 0) setAskPrint(true); else onSave(); },
+      save: () => { flushDrafts(); if (!isPending && visibleLines.length > 0) setAskPrint(true); else onSave(); },
       cancel: onCancel,
       removeActive: () => { if (activeLine && !isPending) removeLine(activeLine.productId); },
       changeCost: () => { if (activeLine) focusField(costRefs.current[activeLine.productId]); },
@@ -294,7 +352,7 @@ export function PurchaseEntry({
           className="relative flex min-h-[calc(100dvh-7rem)] flex-col md:min-h-[calc(100dvh-2rem)] overflow-hidden rounded-xl border border-zinc-200 bg-white text-sm text-zinc-900 shadow-sm outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
         >
           {/* ── Top bar ── */}
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-emerald-700 px-3 py-1.5 text-white">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-indigo-700 px-3 py-1.5 text-white">
             <span>Last#: <span className="font-bold">{lastNumber ?? "—"}</span></span>
             <span className="font-bold tracking-wide">{title}</span>
             <span>Date: <span className="rounded bg-white/20 px-1.5 font-semibold">{todayLabel}</span></span>
@@ -393,16 +451,21 @@ export function PurchaseEntry({
                 {visibleLines.map((line) => {
                   const product = productById.get(line.productId)!;
                   const isActive = activeLine?.productId === line.productId;
+                  const isWorking = activeProductId === line.productId;
                   return (
                     <div
                       key={line.productId}
                       onFocusCapture={() => setActiveProductId(line.productId)}
                       onPointerDown={() => setActiveProductId(line.productId)}
                       style={{ gridTemplateColumns: gridColumns }}
-                      className={cn("grid items-center gap-2 px-3 py-0.5", dupWarning?.productId === line.productId && "bg-purple-100 dark:bg-purple-900/40")}
+                      className={cn(
+                        "grid items-center gap-2 px-3 py-0.5",
+                        isWorking && "bg-sky-100 dark:bg-sky-900/40",
+                        dupWarning?.productId === line.productId && "bg-purple-100 dark:bg-purple-900/40"
+                      )}
                     >
                       <p className="min-w-0 truncate">
-                        <span className={cn("rounded px-1 font-mono", isActive && "bg-emerald-100 dark:bg-emerald-900/40")}>{product.sku || "—"}</span>{" "}
+                        <span className={cn("rounded px-1 font-mono", isActive && !isWorking && "bg-emerald-100 dark:bg-emerald-900/40")}>{product.sku || "—"}</span>{" "}
                         <span className="font-bold uppercase">{withUrduMeaning(product.name, language)}</span>
                       </p>
                       <Input
@@ -410,14 +473,15 @@ export function PurchaseEntry({
                         min="0"
                         step="0.01"
                         ref={(el) => { costRefs.current[line.productId] = el; }}
-                        value={line.cost}
+                        value={drafts[`cost:${line.productId}`] ?? line.cost}
                         onFocus={(e) => e.currentTarget.select()}
-                        onChange={(e) => updateLine(line.productId, { cost: Math.max(0, parseFloat(e.target.value) || 0) })}
+                        onChange={(e) => setDraft(`cost:${line.productId}`, e.target.value)}
+                        onBlur={() => commitDraft(line.productId, "cost")}
                         onKeyDown={(e) => {
                           if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); moveToLine(line.productId, e.key === "ArrowUp" ? -1 : 1, costRefs); return; }
-                          if (e.key === "Enter") { e.preventDefault(); focusField(qtyRefs.current[line.productId]); }
+                          if (e.key === "Enter") { e.preventDefault(); commitDraft(line.productId, "cost"); focusField(qtyRefs.current[line.productId]); }
                         }}
-                        className={cn(BOX, "text-right")}
+                        className={cn(LINE_BOX, "text-right")}
                         aria-label={ur ? "لاگت" : "Unit cost"}
                       />
                       <Input
@@ -425,24 +489,26 @@ export function PurchaseEntry({
                         min="1"
                         step="1"
                         ref={(el) => { qtyRefs.current[line.productId] = el; }}
-                        value={line.quantity}
+                        value={drafts[`quantity:${line.productId}`] ?? line.quantity}
                         onFocus={(e) => e.currentTarget.select()}
-                        onChange={(e) => updateLine(line.productId, { quantity: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                        onChange={(e) => setDraft(`quantity:${line.productId}`, e.target.value)}
+                        onBlur={() => commitDraft(line.productId, "quantity")}
                         onKeyDown={(e) => {
                           if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); moveToLine(line.productId, e.key === "ArrowUp" ? -1 : 1, qtyRefs); return; }
                           // Line finished: go to the new empty line below for the next product
                           if (e.key === "Enter") {
                             e.preventDefault();
+                            commitDraft(line.productId, "quantity");
                             setActiveProductId(null);
                             setShowProductList(false);
                             focusField(searchRef.current);
                             searchRef.current?.scrollIntoView({ block: "nearest" });
                           }
                         }}
-                        className={cn(BOX, "text-center")}
+                        className={cn(LINE_BOX, "text-center")}
                         aria-label={ur ? "مقدار" : "Quantity"}
                       />
-                      <span className="text-right font-bold tabular-nums">{formatCurrency(line.quantity * line.cost)}</span>
+                      <span className="text-right text-lg font-bold tabular-nums">{formatCurrency(line.quantity * line.cost)}</span>
                     </div>
                   );
                 })}
@@ -453,7 +519,7 @@ export function PurchaseEntry({
                     "flex min-w-0 gap-2",
                     showProductList
                       ? "fixed inset-0 z-50 flex-col bg-white p-4 dark:bg-zinc-950"
-                      : "relative items-center bg-emerald-50/70 px-3 py-1 dark:bg-emerald-950/20"
+                      : "relative items-center bg-emerald-50/70 px-3 py-1 focus-within:bg-sky-100 dark:bg-emerald-950/20 dark:focus-within:bg-sky-900/40"
                   )}
                   onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setShowProductList(false); }}
                 >
@@ -492,7 +558,8 @@ export function PurchaseEntry({
                         document.getElementById(`po-product-${next}`)?.scrollIntoView({ block: "nearest" });
                       } else if (event.key === "Enter") {
                         event.preventDefault();
-                        if (!showProductList) { setShowProductList(true); return; }
+                        // Only Tab (or typing) opens the product list; Enter does not
+                        if (!showProductList) return;
                         const match = filteredProducts[highlightedProduct];
                         if (match) addProduct(match);
                       } else if (event.key === "Escape" && showProductList) {
@@ -510,8 +577,9 @@ export function PurchaseEntry({
                         <p className="py-4 text-center text-zinc-500">{ur ? "کوئی پروڈکٹ نہیں ملی۔" : "No products matched this search."}</p>
                       ) : (
                         <>
-                          <div className="grid grid-cols-[minmax(0,1fr)_auto_64px] gap-3 bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                          <div className={cn(PICKER_COLUMNS, "bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300")}>
                             <span>{ur ? "پروڈکٹ" : "PRODUCT"}</span>
+                            <span>{ur ? "کمپنی" : "COMPANY"}</span>
                             <span className="text-right">{ur ? "لاگت" : "COST"}</span>
                             <span className="text-right">{ur ? "اسٹاک" : "STOCK"}</span>
                           </div>
@@ -525,15 +593,16 @@ export function PurchaseEntry({
                                 onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => addProduct(p)}
                                 className={cn(
-                                  "grid cursor-pointer grid-cols-[minmax(0,1fr)_auto_64px] items-center gap-3 border-b border-zinc-100 px-2 py-1 dark:border-zinc-800",
+                                  PICKER_COLUMNS,
+                                  "cursor-pointer items-center border-b border-zinc-100 px-2 py-1 dark:border-zinc-800",
                                   keyboardSelection && index === highlightedProduct ? "bg-emerald-100 dark:bg-emerald-900/40" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
                                 )}
                               >
                                 <p className="truncate">
                                   <span className="font-mono">{p.sku}</span>{" "}
                                   <span className="font-bold uppercase">{withUrduMeaning(p.name, language)}</span>
-                                  {p.category && <span className="ml-2 text-xs text-zinc-500">{withUrduMeaning(p.category, language)}</span>}
                                 </p>
+                                <span className="truncate text-zinc-600 dark:text-zinc-300">{p.category ? withUrduMeaning(p.category, language) : "—"}</span>
                                 <span className="text-right font-bold tabular-nums">{formatCurrency(p.costPrice)}</span>
                                 <span className="text-right font-bold tabular-nums">{p.currentStock}</span>
                               </div>
@@ -551,8 +620,8 @@ export function PurchaseEntry({
             {dupWarning && (
               <div role="alert" className="pointer-events-none absolute left-1/2 top-8 z-40 w-[min(92%,560px)] -translate-x-1/2 rounded-lg border-2 border-purple-300 bg-purple-600 px-4 py-2 text-white shadow-[6px_6px_0_rgba(0,0,0,0.6)]">
                 {ur
-                  ? `یہ پروڈکٹ پہلے ہی درج ہے... لائن ${dupWarning.lineNumber} پر — تعداد ${dupWarning.quantity} کر دی گئی`
-                  : `This Product Code Has Been Entered... AT ${dupWarning.lineNumber}  (qty now ${dupWarning.quantity})`}
+                  ? `یہ پروڈکٹ پہلے ہی درج ہے... لائن ${dupWarning.lineNumber} پر`
+                  : `This Product Code Has Been Entered... AT ${dupWarning.lineNumber}`}
               </div>
             )}
           </div>

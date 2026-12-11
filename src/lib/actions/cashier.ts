@@ -8,7 +8,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { db } from "@/lib/db";
 import { requireActionPermission, requirePagePermission } from "@/lib/permissions";
 import { checkAndCreateLowStockNotifications } from "@/lib/actions/notifications";
-import { buildInvoiceNumber, invoiceStatusFor } from "@/lib/invoice-number";
+import { buildInvoiceNumber, highestPlainNumber, invoiceStatusFor, sixDigit } from "@/lib/invoice-number";
 
 export type CashierSaleUnit = "UNIT" | "DOZEN" | "KG";
 
@@ -119,22 +119,15 @@ function toMoney(value: number) {
   return Number(value.toFixed(2));
 }
 
-/** Build a daily-sequential bill number: BILL-YYYYMMDD-001 (resets at midnight) */
+/** Next bill number: a 6-digit running number per store (000001, 000002 …). */
 async function createDailyBillNumber(organizationId: string): Promise<string> {
-  const now = new Date();
-  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const dayEnd   = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
-  const count = await db.salesOrder.count({
-    where: {
-      organizationId,
-      date: { gte: dayStart, lte: dayEnd },
-    },
+  const recent = await db.salesOrder.findMany({
+    where: { organizationId },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+    select: { orderNumber: true },
   });
-
-  const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
-  const seq = String(count + 1).padStart(3, "0");
-  return `BILL-${dateStr}-${seq}`;
+  return sixDigit(highestPlainNumber(recent.map((r) => r.orderNumber)) + 1);
 }
 
 function normalizeSaleUnit(value: string | null | undefined): CashierSaleUnit {
@@ -655,7 +648,7 @@ export async function completeCashierSaleForCurrentOrganization(
       const currency = profile.user.organization.currencyCode;
       const invoice = await tx.invoice.create({
         data: {
-          invoiceNumber: await buildInvoiceNumber("SI", profile.user.organizationId, "SALES", tx),
+          invoiceNumber: await buildInvoiceNumber("SI", profile.user.organizationId, "SALES", tx, orderNumber),
           type: "SALES",
           status: invoiceStatusFor(totalAmount, paidAmount),
           issueDate: order.date,
@@ -1182,7 +1175,7 @@ export async function updateCashierSaleForCurrentOrganization(
       } else {
         const created = await tx.invoice.create({
           data: {
-            invoiceNumber: await buildInvoiceNumber("SI", organizationId, "SALES", tx),
+            invoiceNumber: await buildInvoiceNumber("SI", organizationId, "SALES", tx, order.orderNumber),
             type: "SALES",
             status: invoiceStatusFor(totalAmount, paidAmount),
             issueDate: order.date,

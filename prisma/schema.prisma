@@ -506,7 +506,7 @@ model PurchaseOrder {
   items PurchaseOrderItem[]
   invoices Invoice[]
 
-  @@unique([organizationId, poNumber]) // short running number per store: 001, 002 …
+  @@unique([organizationId, poNumber]) // 6-digit running number per store: 000001, 000002 …
   @@index([organizationId])
   @@index([organizationId, deletedAt, status]) // PO list with status filter
 }
