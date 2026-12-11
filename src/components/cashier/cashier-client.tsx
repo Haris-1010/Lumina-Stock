@@ -2446,7 +2446,7 @@ export function CashierClient({
                 <div
                   role="dialog"
                   aria-label={ur ? "قیمت خریداری سے کم ہے" : "Price is below the purchase price"}
-                  className="absolute bottom-2 right-3 z-40 w-80 rounded-xl border border-rose-200 bg-white p-3 shadow-xl dark:border-rose-900/60 dark:bg-zinc-900"
+                  className="fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 w-96 rounded-xl border border-rose-200 bg-white p-3 shadow-xl dark:border-rose-900/60 dark:bg-zinc-900"
                   onKeyDown={(event) => {
                     const key = event.key.toUpperCase();
                     if (event.key === "Escape" || key === "N") { event.preventDefault(); event.stopPropagation(); answerLowPrice(false); return; }
@@ -2469,7 +2469,7 @@ export function CashierClient({
                     <button
                       type="button"
                       onClick={() => answerLowPrice(true)}
-                      className="rounded-lg border border-zinc-300 px-2 py-1.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:ring-offset-zinc-900"
+                      className="whitespace-nowrap rounded-lg border border-zinc-300 px-2 py-1 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:ring-offset-zinc-900"
                     >
                       Y · {ur ? "ہاں" : "Yes"}
                     </button>
@@ -2477,7 +2477,7 @@ export function CashierClient({
                       type="button"
                       autoFocus
                       onClick={() => answerLowPrice(false)}
-                      className="rounded-lg border border-emerald-600 bg-emerald-600 px-2 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
+                      className="whitespace-nowrap rounded-lg border border-emerald-600 bg-emerald-600 px-2 py-1 text-sm font-semibold text-white hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
                     >
                       N · {ur ? "نہیں" : "No"} ({formatMoney(defaultPriceFor(askLine))})
                     </button>

@@ -122,7 +122,7 @@ function Steps({ onDone, onClose, ur, mode, title }: { onDone: (print: PrintChoi
             autoFocus={o.primary}
             onClick={o.run}
             className={cn(
-              "flex flex-col items-center rounded-lg border-2 px-2 py-1.5 text-center text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900",
+              "flex flex-col items-center rounded-lg border-2 px-2 py-1 text-center text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900",
               o.primary
                 ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
                 : "border-zinc-200 hover:border-emerald-400 hover:bg-emerald-50 dark:border-zinc-700 dark:hover:bg-emerald-950/30"
