@@ -808,7 +808,8 @@ export async function getPreviousPricesForCustomer(
       where: {
         productId,
         salesOrder: {
-          customerId,
+          // "walk-in": the last price on a bill that had no customer
+          customerId: customerId === "walk-in" ? null : customerId,
           organizationId: profile.user.organizationId,
           deletedAt: null,
         },

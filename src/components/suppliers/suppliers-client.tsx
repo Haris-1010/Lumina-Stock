@@ -2,9 +2,8 @@
 
 import { useState, useTransition, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { Plus, Edit3, Trash2, Building2, Search, Phone, User, Package, FileText, Upload, CheckSquare } from "lucide-react";
+import { Plus, Edit3, Building2, Search, Phone, User, Package, FileText, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -17,8 +16,6 @@ import {
 import {
   createSupplierForCurrentOrganization,
   updateSupplierForCurrentOrganization,
-  deleteSupplierForCurrentOrganization,
-  deleteSuppliersForCurrentOrganization,
   type SupplierFormInput,
 } from "@/lib/actions/suppliers";
 import { ImportWizard } from "@/components/import/import-wizard";
@@ -51,17 +48,12 @@ export function SuppliersClient({
   const [suppliers, setSuppliers] = useState<Supplier[]>(initialSuppliers);
   const [query, setQuery] = useState("");
   const [formOpen, setFormOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
-  const [deletingSupplier, setDeletingSupplier] = useState<Supplier | null>(null);
   const [form, setForm] = useState<SupplierFormInput>(EMPTY_FORM);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [importWizardOpen, setImportWizardOpen] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
-  const [selectMode, setSelectMode] = useState(false);
 
   // ── Column configuration ───────────────────────────────────────────
   const entityConfig = useMemo(() => resolveColumnConfig("suppliers", columnConfigs), [columnConfigs]);
@@ -85,42 +77,8 @@ export function SuppliersClient({
     (s.contact || "").toLowerCase().includes(query.toLowerCase())
   );
 
-  // ── Bulk selection ──────────────────────────────────────────────────
-  const allVisibleSelected = filtered.length > 0 && filtered.every((s) => selectedIds.has(s.id));
-
-  function toggleAll() {
-    if (filtered.length === 0) return;
-    const idsOnPage = filtered.map((s) => s.id);
-    if (idsOnPage.every((id) => selectedIds.has(id))) {
-      setSelectedIds((prev) => { const next = new Set(prev); for (const id of idsOnPage) next.delete(id); return next; });
-    } else {
-      setSelectedIds((prev) => { const next = new Set(prev); for (const id of idsOnPage) next.add(id); return next; });
-    }
-  }
-
-  function toggleOne(id: string) {
-    setSelectedIds((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  }
-
-  function handleBulkDelete() {
-    if (selectedIds.size === 0) return;
-    startTransition(async () => {
-      const result = await deleteSuppliersForCurrentOrganization(Array.from(selectedIds));
-      setBulkDeleteOpen(false);
-      if (result.error) {
-        setFeedback({ type: "error", message: result.error });
-      } else {
-        const deletedSet = new Set(Array.from(selectedIds));
-        setSuppliers((prev) => prev.filter((s) => !deletedSet.has(s.id)));
-        setSelectedIds(new Set());
-        setFeedback({ type: "success", message: `${result.deleted ?? deletedSet.size} supplier(s) deleted.` });
-      }
-    });
-  }
-
   function openAdd() { setEditingSupplier(null); setFormOpen(true); }
   function openEdit(s: Supplier) { setEditingSupplier(s); setFormOpen(true); }
-  function openDelete(s: Supplier) { setDeletingSupplier(s); setDeleteOpen(true); }
 
   function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -133,22 +91,6 @@ export function SuppliersClient({
       setFormOpen(false);
       setFeedback({ type: "success", message: editingSupplier ? "Supplier updated." : "Supplier added." });
       window.location.reload();
-    });
-  }
-
-  function handleDelete() {
-    if (!deletingSupplier) return;
-    startTransition(async () => {
-      const result = await deleteSupplierForCurrentOrganization(deletingSupplier.id);
-      if (result.error) {
-        setDeleteOpen(false);
-        setFeedback({ type: "error", message: result.error });
-        return;
-      }
-      setSuppliers((prev) => prev.filter((s) => s.id !== deletingSupplier.id));
-      setDeleteOpen(false);
-      setDeletingSupplier(null);
-      setFeedback({ type: "success", message: "Supplier deleted." });
     });
   }
 
@@ -180,34 +122,7 @@ export function SuppliersClient({
             Add Supplier
           </Button>
         )}
-        <Button
-          variant={selectMode ? "default" : "outline"}
-          size="sm"
-          onClick={() => { setSelectMode(!selectMode); if (selectMode) setSelectedIds(new Set()); }}
-          className="gap-1.5 h-9 text-xs"
-        >
-          <CheckSquare className="h-3.5 w-3.5" />
-          {selectMode ? "Done" : "Select"}
-        </Button>
       </div>
-
-      {/* Bulk action bar */}
-      {selectedIds.size > 0 && (
-        <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm dark:border-blue-900/60 dark:bg-blue-950/30">
-          <span className="font-medium text-blue-700 dark:text-blue-300">
-            {selectedIds.size} selected
-          </span>
-          <div className="ml-auto flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => setSelectedIds(new Set())} className="h-7 text-xs">
-              Clear Selection
-            </Button>
-            <Button variant="destructive" size="sm" onClick={() => setBulkDeleteOpen(true)} disabled={isPending} className="h-7 text-xs gap-1">
-              <Trash2 className="h-3 w-3" />
-              Delete Selected ({selectedIds.size})
-            </Button>
-          </div>
-        </div>
-      )}
 
       {/* ── Feedback ─────────────────────────────────────────────────── */}
       {feedback && (
@@ -255,12 +170,9 @@ export function SuppliersClient({
               <div className="px-5 py-10 text-center text-sm text-zinc-400 dark:text-zinc-500">No suppliers match your search.</div>
             ) : (
               filtered.map((supplier) => (
-                <div key={supplier.id} className={`p-4 space-y-2 ${selectedIds.has(supplier.id) ? "bg-blue-50/60 dark:bg-blue-950/10" : ""}`}>
+                <div key={supplier.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="pt-1">
-                        <Checkbox checked={selectedIds.has(supplier.id)} onCheckedChange={() => toggleOne(supplier.id)} />
-                      </div>
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-950/30">
                         <Building2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                       </div>
@@ -270,9 +182,6 @@ export function SuppliersClient({
                       <div className="flex shrink-0 items-center gap-1">
                         <button onClick={() => openEdit(supplier)} disabled={isPending} aria-label="Edit" className="p-2 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-700">
                           <Edit3 className="h-4 w-4" />
-                        </button>
-                        <button onClick={() => openDelete(supplier)} disabled={isPending} aria-label="Delete" className="p-2 rounded-lg text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40">
-                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     )}
@@ -302,11 +211,8 @@ export function SuppliersClient({
           {/* Column headers — dynamic */}
           <div
             className="grid items-center px-5 py-2 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/20"
-            style={{ gridTemplateColumns: `40px ${getResponsiveGridTemplate(visibleColumns)}` }}
+            style={{ gridTemplateColumns: getResponsiveGridTemplate(visibleColumns) }}
           >
-            <div className="flex items-center">
-              <Checkbox checked={allVisibleSelected} onCheckedChange={toggleAll} />
-            </div>
             {visibleColumns.map((col) => (
               <span
                 key={col.key}
@@ -328,12 +234,9 @@ export function SuppliersClient({
             filtered.map((supplier) => (
               <div
                 key={supplier.id}
-                className={`group grid items-center px-5 py-3.5 border-b border-zinc-100/60 dark:border-zinc-800/40 last:border-0 hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors ${selectedIds.has(supplier.id) ? "bg-blue-50/60 dark:bg-blue-950/10" : ""}`}
-                style={{ gridTemplateColumns: `40px ${getResponsiveGridTemplate(visibleColumns)}` }}
+                className={`group grid items-center px-5 py-3.5 border-b border-zinc-100/60 dark:border-zinc-800/40 last:border-0 hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors`}
+                style={{ gridTemplateColumns: getResponsiveGridTemplate(visibleColumns) }}
               >
-                <div className="flex items-center">
-                  <Checkbox checked={selectedIds.has(supplier.id)} onCheckedChange={() => toggleOne(supplier.id)} />
-                </div>
                 {visibleColumns.map((col) => {
                   if (col.key === "name") {
                     return (
@@ -414,14 +317,6 @@ export function SuppliersClient({
                               <Edit3 className="h-3.5 w-3.5" />
                               Edit
                             </button>
-                            <button
-                              onClick={() => openDelete(supplier)}
-                              disabled={isPending}
-                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors disabled:opacity-40"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Delete
-                            </button>
                           </>
                         )}
                       </div>
@@ -477,42 +372,6 @@ export function SuppliersClient({
               </Button>
             </div>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Delete Confirmation ──────────────────────────────────────── */}
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent className="sm:max-w-md rounded-2xl">
-          <DialogHeader>
-            <DialogTitle>Delete Supplier</DialogTitle>
-            <DialogDescription>
-              Move <strong>{deletingSupplier?.name}</strong> to the recycle bin? Products linked to this supplier will retain their link.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setDeleteOpen(false)} disabled={isPending} className="rounded-xl">Cancel</Button>
-            <Button variant="destructive" onClick={handleDelete} disabled={isPending} className="rounded-xl">
-              {isPending ? "Moving…" : "Move to Bin"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Bulk Delete Confirmation Dialog */}
-      <Dialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
-        <DialogContent className="sm:max-w-md rounded-2xl">
-          <DialogHeader>
-            <DialogTitle>Delete Suppliers</DialogTitle>
-            <DialogDescription>
-              Move <strong>{selectedIds.size}</strong> supplier(s) to the recycle bin? Products linked to them will retain their link.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setBulkDeleteOpen(false)} disabled={isPending} className="rounded-xl">Cancel</Button>
-            <Button variant="destructive" onClick={handleBulkDelete} disabled={isPending} className="rounded-xl">
-              {isPending ? "Moving…" : "Move to Bin"}
-            </Button>
-          </div>
         </DialogContent>
       </Dialog>
 

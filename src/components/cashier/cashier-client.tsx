@@ -127,6 +127,9 @@ const PICKER_COLUMNS = "grid grid-cols-[minmax(0,1fr)_minmax(120px,220px)_110px_
 /** The bill line the cursor is on. */
 const WORKING_LINE = "bg-sky-100 dark:bg-sky-900/40";
 
+/** Asks for the last price paid by any walk-in customer (bills without a customer). */
+const WALK_IN_PRICE_KEY = "walk-in";
+
 const noSubscribe = () => () => {};
 function todayDdMmYyyy() {
   const d = new Date();
@@ -570,13 +573,9 @@ export function CashierClient({
 
   const cartProductIds = cart.map(line => line.productId).join(",");
   useEffect(() => {
-    if (!selectedCustomer) {
-      setPreviousPrices({});
-      setPreviousPriceDates({});
-      return;
-    }
     const productIds = cartProductIds ? cartProductIds.split(",") : [];
-    fetchPreviousPrices(selectedCustomer.id, productIds);
+    // Walk-in sale: last price any walk-in customer paid
+    fetchPreviousPrices(selectedCustomer?.id ?? WALK_IN_PRICE_KEY, productIds);
   }, [selectedCustomer, cartProductIds, fetchPreviousPrices]);
 
   const isOnline = useOnlineStatus(syncPendingSales);
@@ -751,6 +750,11 @@ export function CashierClient({
     return formatCurrency(amount, currencyCode);
   }
 
+  /** Amount without the currency, e.g. 1,250.00 */
+  function formatPlain(amount: number) {
+    return amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
   function clearQuantityDraft(productId: string) {
     setQuantityDraftByProductId((prev) => {
       if (!(productId in prev)) return prev;
@@ -849,7 +853,8 @@ export function CashierClient({
     ? toMoney(toMoney(activeLine.quantity * activeLine.unitPrice * (1 - activeLine.discountPct / 100)) - activeLineCost)
     : 0;
 
-  const activeLineStockLeft = activeLine ? activeLine.maxStock : null;
+  // Line the cursor is on; null on the new empty line, so the info row shows nothing there
+  const infoLine = cart.find((line) => line.productId === activeLineId) ?? null;
 
   // Product · (Previous) · Price · Qty · Disc · Total
   const cartGridColumns = ["minmax(180px,1fr)", ...(showPrevious ? ["110px"] : []), "110px", "80px", "90px", "120px"].join(" ");
@@ -995,12 +1000,28 @@ export function CashierClient({
       return;
     }
 
-    const stockUsed = toStockUnits(current.saleUnit, normalized);
-    setFeedback(null);
+    let quantity = normalized;
+    if (toStockUnits(current.saleUnit, normalized) > current.maxStock) {
+      // More than is in stock: not allowed — the most that can be sold is put instead
+      const per = toStockUnits(current.saleUnit, 1) || 1;
+      const most = current.saleUnit === "KG" ? current.maxStock : Math.floor(current.maxStock / per);
+      const ur = language === "ur";
+      setFeedback({
+        type: "error",
+        message: most <= 0
+          ? (ur ? `${current.name} اسٹاک میں نہیں ہے۔` : `${current.name} is out of stock.`)
+          : (ur ? `اسٹاک میں صرف ${most} ہیں — ${current.name} اس سے زیادہ نہیں بیچ سکتے۔` : `Out of stock: only ${most} of ${current.name} available.`),
+      });
+      clearQuantityDraft(productId);
+      if (most < minimumAllowed) return; // keep what was there
+      quantity = most;
+    } else {
+      setFeedback(null);
+    }
     clearQuantityDraft(productId);
     setCart((prev) =>
       prev.map((line) =>
-        line.productId === productId ? { ...line, quantity: normalized } : line
+        line.productId === productId ? { ...line, quantity } : line
       )
     );
   }
@@ -2042,7 +2063,7 @@ export function CashierClient({
 
           {/* ── Line being worked on ── */}
           <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-x-3 border-b border-zinc-200 bg-zinc-50 px-3 py-0.5 font-semibold dark:border-zinc-700 dark:bg-zinc-800/60">
-            <span className="truncate uppercase">{activeLine ? withUrduMeaning(activeLine.name, language) : ""}</span>
+            <span className="truncate uppercase">{infoLine ? withUrduMeaning(infoLine.name, language) : ""}</span>
             {activeLine && showProfit && (
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
                 {showProfit && <>
@@ -2197,7 +2218,7 @@ export function CashierClient({
                           <span className="font-bold uppercase">{withUrduMeaning(line.name, language)}</span>
                         </p>
 
-                        {!showPrevious ? null : selectedCustomer && line.productId in previousPrices ? (
+                        {!showPrevious ? null : line.productId in previousPrices ? (
                           <button
                             type="button"
                             tabIndex={-1}
@@ -2206,7 +2227,7 @@ export function CashierClient({
                             aria-label={`${labels.previousPrice}: ${formatMoney(previousPrices[line.productId])}${previousPriceDates[line.productId] ? `, ${formatShortDate(previousPriceDates[line.productId])}` : ""}`}
                             title={language === "ur" ? "یہ قیمت لگائیں" : "Use this price"}
                           >
-                            <span className="text-xs">{formatMoney(previousPrices[line.productId])}</span>
+                            <span className="text-xs">{formatPlain(previousPrices[line.productId])}</span>
                             {previousPriceDates[line.productId] && (
                               <span className="text-[10px] text-zinc-500">{formatShortDate(previousPriceDates[line.productId])}</span>
                             )}
@@ -2565,8 +2586,8 @@ export function CashierClient({
 
           {/* ── Info row of the current line: pack · cost (hidden until its key) · customer's last sale · stock ── */}
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-zinc-100 px-3 py-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-            <span>Pack: {activeLine ? (activeLine.saleUnit === "KG" ? "KG" : language === "ur" ? "عدد" : "UNIT") : ""}</span>
-            {activeLine && showCost && (
+            <span>Pack: {infoLine ? (infoLine.saleUnit === "KG" ? "KG" : language === "ur" ? "عدد" : "UNIT") : ""}</span>
+            {infoLine && showCost && (
                 <span className="flex items-center gap-1" title={language === "ur" ? "اس آئٹم کی لاگت · منافع %" : "Cost of this item · profit %"}>
                   {canEditInventory ? (
                     <Input
@@ -2574,45 +2595,43 @@ export function CashierClient({
                       min="0"
                       step="1"
                       tabIndex={-1}
-                      value={costDrafts[activeLine.productId] ?? String(activeLine.costPrice)}
+                      value={costDrafts[infoLine.productId] ?? String(infoLine.costPrice)}
                       onFocus={(event) => event.currentTarget.select()}
-                      onChange={(event) => setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: event.target.value }))}
-                      onBlur={() => commitCostDraft(activeLine.productId)}
+                      onChange={(event) => setCostDrafts((prev) => ({ ...prev, [infoLine.productId]: event.target.value }))}
+                      onBlur={() => commitCostDraft(infoLine.productId)}
                       onKeyDown={(event) => {
                         if (event.key === "ArrowUp" || event.key === "ArrowDown") {
                           // Arrow keys move to the next whole rupee and drop any paisa (629.88 ↑ → 630, not 629.89)
                           event.preventDefault();
-                          const next = stepWholeRupee(costDrafts[activeLine.productId] ?? activeLine.costPrice, event.key);
-                          setCostDrafts((prev) => ({ ...prev, [activeLine.productId]: String(next) }));
+                          const next = stepWholeRupee(costDrafts[infoLine.productId] ?? infoLine.costPrice, event.key);
+                          setCostDrafts((prev) => ({ ...prev, [infoLine.productId]: String(next) }));
                         }
                         if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
-                        if (event.key === "Escape") { setCostDrafts((prev) => { const next = { ...prev }; delete next[activeLine.productId]; return next; }); }
+                        if (event.key === "Escape") { setCostDrafts((prev) => { const next = { ...prev }; delete next[infoLine.productId]; return next; }); }
                       }}
-                      disabled={savingCostId === activeLine.productId}
+                      disabled={savingCostId === infoLine.productId}
                       className={cn(DOS_INPUT, "h-6 w-24 text-right")}
-                      aria-label={`Cost price per unit of ${activeLine.name}`}
+                      aria-label={`Cost price per unit of ${infoLine.name}`}
                       title={language === "ur" ? "فی یونٹ لاگت — تبدیل کریں تو انوینٹری میں بھی محفوظ ہو گی" : "Cost per unit — change it here and it is saved to Inventory too"}
                     />
                   ) : (
-                    <span>{formatMoney(activeLine.costPrice)}</span>
+                    <span>{formatMoney(infoLine.costPrice)}</span>
                   )}
                   {activeLineCost > 0 && (
                     <span className={cn("font-bold tabular-nums", activeLineProfit >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
-                      ({activeLineProfit >= 0 ? "+" : ""}{(activeLineProfit / activeLineCost * 100).toFixed(1)}%)
+                      ({(activeLineProfit / activeLineCost * 100).toFixed(1)}%)
                     </span>
                   )}
                 </span>
             )}
-            {activeLine && (
+            {infoLine && (
               <span title={language === "ur" ? "اس کسٹمر کو یہ آئٹم پچھلی دفعہ" : "What this customer paid for this item last time"}>
                 {language === "ur" ? "پچھلی دفعہ:" : "Last sold:"}{" "}
-                {!selectedCustomer ? (
-                  <span className="text-zinc-500">{language === "ur" ? "کسٹمر منتخب نہیں" : "no customer selected"}</span>
-                ) : activeLine.productId in previousPrices ? (
+                {infoLine.productId in previousPrices ? (
                   <>
-                    <span className="font-bold">{formatMoney(previousPrices[activeLine.productId])}</span>
-                    {previousPriceDates[activeLine.productId] && (
-                      <> {language === "ur" ? "بتاریخ" : "on"} <span className="font-bold">{formatShortDate(previousPriceDates[activeLine.productId])}</span></>
+                    <span className="font-bold">{formatPlain(previousPrices[infoLine.productId])}</span>
+                    {previousPriceDates[infoLine.productId] && (
+                      <> {language === "ur" ? "بتاریخ" : "on"} <span className="font-bold">{formatShortDate(previousPriceDates[infoLine.productId])}</span></>
                     )}
                   </>
                 ) : (
@@ -2620,7 +2639,7 @@ export function CashierClient({
                 )}
               </span>
             )}
-            <span>{language === "ur" ? "دستیاب اسٹاک" : "Stock Available"} ⟶ <span className="font-bold">{activeLineStockLeft ?? ""}</span></span>
+            <span>{language === "ur" ? "دستیاب اسٹاک" : "Stock Available"} ⟶ <span className="font-bold">{infoLine ? infoLine.maxStock : ""}</span></span>
           </div>
 
           {/* ── Function keys ── */}
