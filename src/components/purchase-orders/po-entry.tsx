@@ -23,10 +23,16 @@ const BOX =
 
 /** Rate / Qty boxes in a purchase line: large digits, no border or padding around them. */
 const LINE_BOX =
-  "h-8 rounded-sm border-0 bg-transparent px-0.5 py-0 text-lg font-semibold tabular-nums shadow-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:bg-zinc-900 dark:focus-visible:ring-emerald-500";
+  "h-8 rounded-sm border-0 bg-transparent px-0.5 py-0 text-lg font-bold tabular-nums text-zinc-950 dark:text-white shadow-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:bg-zinc-900 dark:focus-visible:ring-emerald-500";
 
 /** Product list columns: product · company · cost · stock, with clear space between them. */
 const PICKER_COLUMNS = "grid grid-cols-[minmax(0,1fr)_minmax(120px,220px)_110px_90px] gap-x-8";
+
+/** Columns of the purchase: wide gaps so Rate / Qty / Net value stand apart. */
+const LINE_GRID = "grid items-center gap-x-6 px-3";
+
+/** Coloured box of an empty column on the new line (like the old counter screen). */
+const NEW_LINE_BOX = "block h-8 rounded-sm border-0 bg-cyan-200 dark:bg-cyan-900/60";
 
 const noSubscribe = () => () => {};
 function todayDdMmYyyy() {
@@ -385,7 +391,7 @@ export function PurchaseEntry({
   const totalQty = visibleLines.reduce((sum, l) => sum + (l.quantity || 0), 0);
   const activeProduct = activeLine ? productById.get(activeLine.productId) ?? null : null;
   const activeLast = activeLine ? lastPurchaseByProduct.get(activeLine.productId) : undefined;
-  const gridColumns = "minmax(220px,1fr) 120px 90px 140px";
+  const gridColumns = "minmax(240px,1fr) 140px 110px 160px";
 
   return (
     <div className="space-y-3" data-po-entry>
@@ -489,10 +495,10 @@ export function PurchaseEntry({
 
           {/* ── Purchase lines ── */}
           <div className="relative flex min-h-[160px] flex-1 flex-col overflow-x-auto">
-            <div className="flex min-w-[560px] flex-1 flex-col">
-              <div style={{ gridTemplateColumns: gridColumns }} className="grid items-center gap-2 bg-zinc-100 px-3 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+            <div className="flex min-w-[680px] flex-1 flex-col">
+              <div style={{ gridTemplateColumns: gridColumns }} className={cn(LINE_GRID, "bg-zinc-200 py-1.5 text-sm font-bold tracking-wide text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100")}>
                 <span>{ur ? "پروڈکٹ" : "PRODUCT"}</span>
-                <span className="text-center">{ur ? "ریٹ" : "RATE"}</span>
+                <span className="text-right">{ur ? "ریٹ" : "RATE"}</span>
                 <span className="text-center">{ur ? "تعداد" : "QTY"}</span>
                 <span className="text-right">{ur ? "رقم" : "NET VALUE"}</span>
               </div>
@@ -508,14 +514,14 @@ export function PurchaseEntry({
                       onPointerDown={() => setActiveProductId(line.productId)}
                       style={{ gridTemplateColumns: gridColumns }}
                       className={cn(
-                        "grid items-center gap-2 px-3 py-0.5",
+                        LINE_GRID, "py-0.5",
                         isWorking && "bg-sky-100 dark:bg-sky-900/40",
                         dupWarning?.productId === line.productId && "bg-purple-100 dark:bg-purple-900/40"
                       )}
                     >
-                      <p className="min-w-0 truncate">
-                        <span className={cn("rounded px-1 font-mono", isActive && !isWorking && "bg-emerald-100 dark:bg-emerald-900/40")}>{product.sku || "—"}</span>{" "}
-                        <span className="font-bold uppercase">{withUrduMeaning(product.name, language)}</span>
+                      <p className="min-w-0 truncate text-base">
+                        <span className={cn("rounded px-1 font-mono font-semibold", isActive && !isWorking && "bg-emerald-100 dark:bg-emerald-900/40")}>{product.sku || "—"}</span>{" "}
+                        <span className="font-bold uppercase text-zinc-950 dark:text-white">{withUrduMeaning(product.name, language)}</span>
                       </p>
                       <Input
                         type="number"
@@ -568,10 +574,13 @@ export function PurchaseEntry({
                     "flex min-w-0 gap-2",
                     showProductList
                       ? "fixed inset-0 z-50 flex-col bg-white p-4 dark:bg-zinc-950"
-                      : "relative items-center bg-emerald-50/70 px-3 py-1 focus-within:bg-sky-100 dark:bg-emerald-950/20 dark:focus-within:bg-sky-900/40"
+                      : cn(LINE_GRID, "relative py-1 focus-within:bg-sky-100 dark:focus-within:bg-sky-900/40")
                   )}
+                  style={showProductList ? undefined : { gridTemplateColumns: gridColumns }}
                   onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setShowProductList(false); }}
                 >
+                  {/* Product cell: number + search box (the list view lays these out by itself) */}
+                  <div className={showProductList ? "contents" : "flex min-w-0 items-center gap-2"}>
                   <div className="flex shrink-0 items-center justify-between gap-2">
                     <span className={cn("shrink-0", showProductList ? "text-base font-bold" : "w-8 text-xs text-zinc-500")}>{showProductList ? (ur ? "پروڈکٹ:" : "Product:") : `${visibleLines.length + 1}.`}</span>
                     {showProductList && (
@@ -618,8 +627,17 @@ export function PurchaseEntry({
                       }
                     }}
                     placeholder={ur ? "نئی لائن — پروڈکٹ کا نام یا کوڈ لکھیں" : "New line — type product name or code"}
-                    className={cn(BOX, !showProductList && "max-w-md")}
+                    className={cn(BOX, !showProductList && cn(NEW_LINE_BOX, "h-8 max-w-md text-base font-semibold"))}
                   />
+                  </div>
+                  {/* Empty boxes of the new line, one per column */}
+                  {!showProductList && (
+                    <>
+                      <span aria-hidden="true" className={NEW_LINE_BOX} />
+                      <span aria-hidden="true" className={NEW_LINE_BOX} />
+                      <span aria-hidden="true" className={NEW_LINE_BOX} />
+                    </>
+                  )}
                   {showProductList && (
                     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
                       {filteredProducts.length === 0 ? (

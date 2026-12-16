@@ -120,10 +120,16 @@ const DOS_INPUT =
 
 /** Rate / Qty / Disc% boxes in a bill line: large digits, no border or padding around them. */
 const LINE_INPUT =
-  "h-8 rounded-sm border-0 bg-transparent px-0.5 py-0 text-lg font-semibold tabular-nums shadow-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:bg-zinc-900 dark:focus-visible:ring-emerald-500";
+  "h-8 rounded-sm border-0 bg-transparent px-0.5 py-0 text-lg font-bold tabular-nums text-zinc-950 dark:text-white shadow-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:bg-zinc-900 dark:focus-visible:ring-emerald-500";
 
 /** Product list columns: product · company · rate · stock, with clear space between them. */
 const PICKER_COLUMNS = "grid grid-cols-[minmax(0,1fr)_minmax(120px,220px)_110px_90px] gap-x-8";
+
+/** Columns of the bill: wide gaps so Rate / Qty / Disc / Net value stand apart. */
+const LINE_GRID = "grid items-center gap-x-6 px-3";
+
+/** Coloured box of an empty column on the new line (like the old counter screen). */
+const NEW_LINE_BOX = "block h-8 rounded-sm border-0 bg-cyan-200 dark:bg-cyan-900/60";
 
 /** The bill line the cursor is on. */
 const WORKING_LINE = "bg-sky-100 dark:bg-sky-900/40";
@@ -895,7 +901,7 @@ export function CashierClient({
   const infoLine = cart.find((line) => line.productId === activeLineId) ?? null;
 
   // Product · (Previous) · Price · Qty · Disc · Total
-  const cartGridColumns = ["minmax(180px,1fr)", ...(showPrevious ? ["110px"] : []), "110px", "80px", "90px", "120px"].join(" ");
+  const cartGridColumns = ["minmax(220px,1fr)", ...(showPrevious ? ["120px"] : []), "130px", "100px", "100px", "150px"].join(" ");
 
   const paidNowParsed = paidNowInput.trim() === "" ? null : Number.parseFloat(paidNowInput);
   const paidNowInvalid =
@@ -2282,11 +2288,11 @@ export function CashierClient({
 
           {/* ── Bill lines ── */}
           <div className="relative flex min-h-[160px] flex-1 flex-col overflow-x-auto">
-            <div className="flex min-w-[640px] flex-1 flex-col">
-              <div style={{ gridTemplateColumns: cartGridColumns }} className="grid items-center gap-2 bg-zinc-100 px-3 py-1 text-xs font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+            <div className="flex min-w-[760px] flex-1 flex-col">
+              <div style={{ gridTemplateColumns: cartGridColumns }} className={cn(LINE_GRID, "bg-zinc-200 py-1.5 text-sm font-bold tracking-wide text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100")}>
                 <span>{language === "ur" ? "پروڈکٹ" : "PRODUCT"}</span>
                 {showPrevious && <span className="text-center">{language === "ur" ? "پچھلا" : "LAST"}</span>}
-                <span className="text-center">{language === "ur" ? "ریٹ" : "RATE"}</span>
+                <span className="text-right">{language === "ur" ? "ریٹ" : "RATE"}</span>
                 <span className="text-center">{language === "ur" ? "تعداد" : "QTY"}</span>
                 <span className="text-center">DISC%</span>
                 <span className="text-right">{language === "ur" ? "رقم" : "NET VALUE"}</span>
@@ -2309,14 +2315,14 @@ export function CashierClient({
                         onPointerDown={() => setActiveLineId(line.productId)}
                         style={{ gridTemplateColumns: cartGridColumns }}
                         className={cn(
-                          "grid items-center gap-2 px-3 py-0.5",
+                          LINE_GRID, "py-0.5",
                           isWorking && WORKING_LINE,
                           dupWarning?.productId === line.productId && "bg-purple-100 dark:bg-purple-900/40"
                         )}
                       >
-                        <p className="min-w-0 truncate">
-                          <span className={cn("px-1", isActive && !isWorking ? "bg-emerald-100 dark:bg-emerald-900/40" : "")}>{line.sku || "—"}</span>{" "}
-                          <span className="font-bold uppercase">{withUrduMeaning(line.name, language)}</span>
+                        <p className="min-w-0 truncate text-base">
+                          <span className={cn("px-1 font-mono font-semibold", isActive && !isWorking ? "bg-emerald-100 dark:bg-emerald-900/40" : "")}>{line.sku || "—"}</span>{" "}
+                          <span className="font-bold uppercase text-zinc-950 dark:text-white">{withUrduMeaning(line.name, language)}</span>
                         </p>
 
                         {!showPrevious ? null : line.productId in previousPrices ? (
@@ -2445,14 +2451,17 @@ export function CashierClient({
                 "flex min-w-0 gap-2",
                 showProductDropdown
                   ? "fixed inset-0 z-50 flex-col bg-white p-4 dark:bg-zinc-950"
-                  : "relative items-center bg-emerald-50/70 px-3 py-1 focus-within:bg-sky-100 dark:bg-emerald-950/20 dark:focus-within:bg-sky-900/40"
+                  : cn(LINE_GRID, "relative py-1 focus-within:bg-sky-100 dark:focus-within:bg-sky-900/40")
               )}
+              style={showProductDropdown ? undefined : { gridTemplateColumns: cartGridColumns }}
               onBlur={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node)) {
                   setShowProductDropdown(false);
                 }
               }}
             >
+              {/* Product cell: number + search box (the list view lays these out by itself) */}
+              <div className={showProductDropdown ? "contents" : "flex min-w-0 items-center gap-2"}>
               <div className="flex shrink-0 items-center justify-between gap-2">
                 <span className={cn("shrink-0", showProductDropdown ? "text-base font-bold" : "w-8 text-xs text-zinc-500")}>{showProductDropdown ? (language === "ur" ? "پروڈکٹ:" : "Product:") : `${cart.length + 1}.`}</span>
                 {showProductDropdown && (
@@ -2483,8 +2492,19 @@ export function CashierClient({
                   handleQuickAddFromSearch(event);
                 }}
                 placeholder={language === "ur" ? "نئی لائن — پروڈکٹ کا نام یا کوڈ لکھیں" : "New line — type product name or code"}
-                className={cn(DOS_INPUT, !showProductDropdown && "max-w-md")}
+                className={cn(DOS_INPUT, !showProductDropdown && cn(NEW_LINE_BOX, "h-8 max-w-md text-base font-semibold"))}
               />
+              </div>
+              {/* Empty boxes of the new line, one per column */}
+              {!showProductDropdown && (
+                <>
+                  {showPrevious && <span aria-hidden="true" className={NEW_LINE_BOX} />}
+                  <span aria-hidden="true" className={NEW_LINE_BOX} />
+                  <span aria-hidden="true" className={NEW_LINE_BOX} />
+                  <span aria-hidden="true" className={cn(NEW_LINE_BOX, "flex items-center justify-center text-base font-bold text-cyan-900 dark:text-cyan-100")}>0.00%</span>
+                  <span aria-hidden="true" className={NEW_LINE_BOX} />
+                </>
+              )}
               {showProductDropdown && (
                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">
                   {filteredProducts.length > 0 && (
