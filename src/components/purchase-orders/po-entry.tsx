@@ -496,7 +496,7 @@ export function PurchaseEntry({
           {/* ── Purchase lines ── */}
           <div className="relative flex min-h-[160px] flex-1 flex-col overflow-x-auto">
             <div className="flex min-w-[680px] flex-1 flex-col">
-              <div style={{ gridTemplateColumns: gridColumns }} className={cn(LINE_GRID, "bg-zinc-200 py-1.5 text-sm font-bold tracking-wide text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100")}>
+              <div style={{ gridTemplateColumns: gridColumns }} className={cn(LINE_GRID, "bg-zinc-200 py-1.5 text-lg font-bold tracking-wide text-zinc-900 dark:bg-zinc-800 dark:text-white")}>
                 <span>{ur ? "پروڈکٹ" : "PRODUCT"}</span>
                 <span className="text-right">{ur ? "ریٹ" : "RATE"}</span>
                 <span className="text-center">{ur ? "تعداد" : "QTY"}</span>

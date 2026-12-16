@@ -2289,7 +2289,7 @@ export function CashierClient({
           {/* ── Bill lines ── */}
           <div className="relative flex min-h-[160px] flex-1 flex-col overflow-x-auto">
             <div className="flex min-w-[760px] flex-1 flex-col">
-              <div style={{ gridTemplateColumns: cartGridColumns }} className={cn(LINE_GRID, "bg-zinc-200 py-1.5 text-sm font-bold tracking-wide text-zinc-800 dark:bg-zinc-800 dark:text-zinc-100")}>
+              <div style={{ gridTemplateColumns: cartGridColumns }} className={cn(LINE_GRID, "bg-zinc-200 py-1.5 text-lg font-bold tracking-wide text-zinc-900 dark:bg-zinc-800 dark:text-white")}>
                 <span>{language === "ur" ? "پروڈکٹ" : "PRODUCT"}</span>
                 {showPrevious && <span className="text-center">{language === "ur" ? "پچھلا" : "LAST"}</span>}
                 <span className="text-right">{language === "ur" ? "ریٹ" : "RATE"}</span>
