@@ -373,6 +373,33 @@ export async function getCashierPageDataForCurrentOrganization(mode: "pos" | "hi
     },
     orderBy: { name: "asc" },
   });
+
+  // Products bought before purchases set the cost price still have cost 0:
+  // take the cost from their latest received purchase and save it on the product.
+  const noCostIds = products.filter((p) => !(p.costPrice > 0)).map((p) => p.id);
+  if (noCostIds.length > 0) {
+    const lastBought = await db.purchaseOrderItem.findMany({
+      where: {
+        productId: { in: noCostIds },
+        cost: { gt: 0 },
+        purchaseOrder: { organizationId: profile.user.organizationId, deletedAt: null, status: "RECEIVED" },
+      },
+      orderBy: { purchaseOrder: { createdAt: "desc" } },
+      select: { productId: true, cost: true },
+    });
+    const costById = new Map<string, number>();
+    for (const row of lastBought) if (!costById.has(row.productId)) costById.set(row.productId, row.cost);
+    for (const product of products) {
+      const cost = costById.get(product.id);
+      if (cost === undefined) continue;
+      product.costPrice = cost;
+      await db.product.updateMany({
+        where: { id: product.id, organizationId: profile.user.organizationId, costPrice: { lte: 0 } },
+        data: { costPrice: cost },
+      });
+    }
+  }
+
   const salesOrders = mode === "pos" ? [] : await db.salesOrder.findMany({
     where: { organizationId: profile.user.organizationId, deletedAt: null },
     select: {

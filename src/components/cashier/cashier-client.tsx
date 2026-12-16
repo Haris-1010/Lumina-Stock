@@ -35,6 +35,7 @@ import { setFocusMode, useFocusMode } from "@/lib/focus-mode";
 import { ShortcutHelp } from "@/components/shortcuts/shortcut-help";
 import { PrintFormatDialog, type PrintChoice } from "@/components/print/print-format-dialog";
 import { SavePrintPanel } from "@/components/print/save-print-panel";
+import { YesNoPopup } from "@/components/ui/yes-no-popup";
 import type { PrintFormat } from "@/lib/invoice-document";
 import { openPrintWindow, printDocInWindow, saleReceiptAsInvoice } from "@/lib/print-docs";
 import {
@@ -303,6 +304,11 @@ export function CashierClient({
   const heldBillsKey = `${HELD_BILLS_KEY}:${propOrganizationName ?? "default"}`;
   const [heldBills, setHeldBills] = useState<HeldBill[]>([]);
   const [showHeldBills, setShowHeldBills] = useState(false);
+  const [highlightedHeld, setHighlightedHeld] = useState(0);
+  const highlightedHeldRef = useRef(0);
+  const heldBillsRef = useRef<HeldBill[]>([]);
+  const recallHeldBillRef = useRef<(id: string) => void>(() => {});
+  const [holdAsk, setHoldAsk] = useState(false);
   // Held bill that is open in the cart right now. It stays saved until the sale is completed
   // or the cashier deletes it on purpose (two confirmations) — held bills can wait for days.
   const [activeHeldBillId, setActiveHeldBillId] = useState<string | null>(null);
@@ -330,6 +336,8 @@ export function CashierClient({
   // Add a product that isn't in inventory yet, straight from the product search
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [addProductName, setAddProductName] = useState("");
+  // Product being edited from the product list (Tab on a highlighted product); null = new product
+  const [editProductId, setEditProductId] = useState<string | null>(null);
   const [supplierOptions, setSupplierOptions] = useState<Array<{ id: string; name: string }>>([]);
   const justAddedProductRef = useRef<string | null>(null);
 
@@ -350,7 +358,9 @@ export function CashierClient({
   const checkoutLock = useRef(false);
   const paidNowRef = useRef<HTMLInputElement>(null);
   // Latest versions of the keyboard actions, so the key listener never uses stale cart data
-  const keyActionsRef = useRef<{ checkout: () => void; hold: () => void; removeLine: () => void; changeRate: () => void; purchase: () => void }>({
+  const keyActionsRef = useRef<{ checkout: () => void; hold: () => void; removeLine: () => void; changeRate: () => void; purchase: () => void; tab: () => void; newProduct: () => void }>({
+    tab: () => {},
+    newProduct: () => {},
     purchase: () => {},
     checkout: () => {},
     hold: () => {},
@@ -388,7 +398,8 @@ export function CashierClient({
       // Tab always opens the product list (it no longer moves between boxes in the cart)
       if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
         event.preventDefault();
-        openProductPicker();
+        // List already open: Tab edits the highlighted product
+        keyActionsRef.current.tab();
         return;
       }
       const run = (action: () => void) => {
@@ -399,9 +410,10 @@ export function CashierClient({
       if (matchesCombo(event, shortcuts["cashier.checkout"]) || matchesCombo(event, "Ctrl+Enter")) run(actions.checkout);
       else if (matchesCombo(event, shortcuts["cashier.help"])) run(() => setHelpOpen(true));
       else if (matchesCombo(event, shortcuts["cashier.holdBill"])) run(actions.hold);
-      else if (matchesCombo(event, shortcuts["cashier.heldBills"])) run(() => setShowHeldBills((v) => !v));
+      else if (matchesCombo(event, shortcuts["cashier.heldBills"])) run(() => { setHighlightedHeld(0); setShowHeldBills((v) => !v); });
       else if (matchesCombo(event, shortcuts["cashier.expand"])) run(toggleExpanded);
       else if (matchesCombo(event, shortcuts["cashier.purchase"])) run(actions.purchase);
+      else if (matchesCombo(event, shortcuts["cashier.newProduct"])) run(actions.newProduct);
       else if (matchesCombo(event, shortcuts["cashier.customer"])) run(() => {
         setEditingCustomer(true);
         setShowCustomerDropdown(true);
@@ -427,6 +439,32 @@ export function CashierClient({
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- actions are read through keyActionsRef
   }, [mode, shortcuts, toggleExpanded]);
+
+  // Held bills (MEM) list: ↑ ↓ choose a bill, Enter opens it, Esc closes the list
+  useEffect(() => {
+    if (!showHeldBills) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(event.key) || event.ctrlKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") { setShowHeldBills(false); return; }
+      const count = heldBillsRef.current.length;
+      if (count === 0) return;
+      if (event.key === "Enter") {
+        if (event.repeat) return;
+        const bill = heldBillsRef.current[highlightedHeldRef.current];
+        if (bill) recallHeldBillRef.current(bill.id);
+        return;
+      }
+      setHighlightedHeld((prev) => {
+        const next = Math.max(0, Math.min(count - 1, prev + (event.key === "ArrowDown" ? 1 : -1)));
+        document.getElementById(`held-bill-${next}`)?.scrollIntoView({ block: "nearest" });
+        return next;
+      });
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [showHeldBills]);
 
   // Sales History: Alt+P shows / hides profit, F1 lists the keys
   useEffect(() => {
@@ -1352,15 +1390,55 @@ export function CashierClient({
     });
   }
 
-  function openAddProduct() {
-    setAddProductName(search.trim());
-    setShowProductDropdown(false);
-    setAddProductOpen(true);
+  function loadSupplierOptions() {
     if (supplierOptions.length === 0) {
       getSupplierOptionsForCurrentOrganization()
         .then((options) => setSupplierOptions(options))
         .catch(() => { /* supplier is optional */ });
     }
+  }
+
+  /** Tab on a highlighted product in the open list: edit it in the same item screen. */
+  function openEditProduct(product: CashierProduct) {
+    setEditProductId(product.id);
+    setAddProductName("");
+    setShowProductDropdown(false);
+    setAddProductOpen(true);
+    loadSupplierOptions();
+  }
+
+  /** Saved from the edit screen: show the new details in the list and on the bill (rates already on the bill stay). */
+  function handleProductEdited(id: string, values: ProductFormInput) {
+    const stock = Math.max(0, Math.floor(Number(values.currentStock) || 0));
+    setProducts((prev) =>
+      prev
+        .map((p) => p.id === id ? {
+          ...p,
+          sku: values.sku.trim(),
+          name: values.name.trim(),
+          category: values.category,
+          currentStock: stock,
+          sellingPrice: toMoney(Number(values.sellingPrice) || 0),
+          costPrice: toMoney(Number(values.costPrice) || 0),
+        } : p)
+        .sort((a, b) => a.name.localeCompare(b.name))
+    );
+    setCart((prev) => prev.map((line) => line.productId === id ? {
+      ...line,
+      sku: values.sku.trim(),
+      name: values.name.trim(),
+      costPrice: toMoney(Number(values.costPrice) || 0),
+      maxStock: stock + (editingSale?.lines.find((l) => l.productId === id)?.stockUnitsInBill ?? 0),
+    } : line));
+    setFeedback({ type: "success", message: language === "ur" ? `${values.name.trim()} اپڈیٹ ہو گیا۔` : `${values.name.trim()} updated.` });
+  }
+
+  function openAddProduct() {
+    setEditProductId(null);
+    setAddProductName(search.trim());
+    setShowProductDropdown(false);
+    setAddProductOpen(true);
+    loadSupplierOptions();
   }
 
   function handleProductCreated(created: { id: string }, values: ProductFormInput) {
@@ -1659,6 +1737,9 @@ export function CashierClient({
   }
 
   useEffect(() => {
+    highlightedHeldRef.current = highlightedHeld;
+    heldBillsRef.current = heldBills;
+    recallHeldBillRef.current = recallHeldBill;
     keyActionsRef.current = {
       // F4: save & print — first asks store name on top, Thermal or A4
       checkout: () => {
@@ -1667,7 +1748,11 @@ export function CashierClient({
         if (!flushLineDrafts()) return;
         setPrintAsk({ kind: "checkout" });
       },
-      hold: () => { if (cart.length > 0 && !isPending && !editingSale) holdCurrentBill(); },
+      hold: () => {
+        if (cart.length === 0 || isPending || editingSale) return;
+        if (!flushLineDrafts()) return;
+        setHoldAsk(true);
+      },
       removeLine: () => {
         if (!activeLine || isPending) return;
         removeFromCart(activeLine.productId);
@@ -1676,6 +1761,12 @@ export function CashierClient({
       },
       changeRate: () => { if (activeLine) focusField(priceRefs.current[activeLine.productId]); },
       purchase: () => { if (!isPending) goToPurchase(); },
+      tab: () => {
+        const highlighted = filteredProducts[highlightedProduct];
+        if (showProductDropdown && canEditInventory && highlighted) openEditProduct(highlighted);
+        else openProductPicker();
+      },
+      newProduct: () => { if (canEditInventory && !isPending) openAddProduct(); },
     };
   });
 
@@ -2019,7 +2110,7 @@ export function CashierClient({
             <span className="font-bold tracking-wide">{editingSale ? `${language === "ur" ? "بل میں ترمیم" : "Edit Invoice"} ${editingSale.orderNumber}` : (language === "ur" ? "سیل انوائس" : "Sale Invoice")}</span>
             <span>Date: <span className="rounded bg-white/20 px-1.5 font-semibold">{todayLabel}</span></span>
             <div className="relative">
-              <button type="button" tabIndex={-1} onClick={() => setShowHeldBills((v) => !v)} aria-expanded={showHeldBills} className="hover:underline" title={`${language === "ur" ? "میموری میں ہولڈ بل" : "Bills held in memory"} (${formatCombo(shortcuts["cashier.heldBills"])})`}>
+              <button type="button" tabIndex={-1} onClick={() => { setHighlightedHeld(0); setShowHeldBills((v) => !v); }} aria-expanded={showHeldBills} className="hover:underline" title={`${language === "ur" ? "میموری میں ہولڈ بل" : "Bills held in memory"} (${formatCombo(shortcuts["cashier.heldBills"])})`}>
                 MEM: {heldBills.length}
               </button>
               {showHeldBills && (
@@ -2028,11 +2119,21 @@ export function CashierClient({
                     <p className="px-2 py-4 text-center text-sm text-zinc-500">{language === "ur" ? "کوئی ہولڈ بل نہیں۔" : "No bills on hold."}</p>
                   ) : (
                     <ul className="max-h-80 space-y-1.5 overflow-y-auto">
-                      {heldBills.map((bill) => {
+                      {heldBills.map((bill, heldIndex) => {
                         const billTotal = toMoney(bill.cart.reduce((sum, l) => sum + toMoney(l.quantity * l.unitPrice * (1 - l.discountPct / 100)), 0));
                         const isOpenNow = bill.id === activeHeldBillId;
                         return (
-                          <li key={bill.id} className="flex items-center gap-2 rounded-lg border border-zinc-200/70 px-2.5 py-2 dark:border-zinc-700/60">
+                          <li
+                            key={bill.id}
+                            id={`held-bill-${heldIndex}`}
+                            onMouseEnter={() => setHighlightedHeld(heldIndex)}
+                            className={cn(
+                              "flex items-center gap-2 rounded-lg border px-2.5 py-2",
+                              heldIndex === highlightedHeld
+                                ? "border-emerald-400 bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950/40"
+                                : "border-zinc-200/70 dark:border-zinc-700/60"
+                            )}
+                          >
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{bill.customer ? bill.customer.name : (language === "ur" ? "واک اِن کسٹمر" : "Walk-in customer")}</p>
                               <p className="truncate text-xs text-zinc-500">{bill.cart.length} {language === "ur" ? "آئٹم" : bill.cart.length === 1 ? "item" : "items"} · {formatMoney(billTotal)} · {language === "ur" ? "ہولڈ" : "held"} {formatShortDate(bill.savedAtIso)} {new Date(bill.savedAtIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</p>
@@ -2463,51 +2564,31 @@ export function CashierClient({
             if (!askLine) return null;
             const ur = language === "ur";
             return (
-              <div className="relative">
-                <div
-                  role="dialog"
-                  aria-label={ur ? "قیمت خریداری سے کم ہے" : "Price is below the purchase price"}
-                  className="fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 w-96 rounded-xl border border-rose-200 bg-white p-3 shadow-xl dark:border-rose-900/60 dark:bg-zinc-900"
-                  onKeyDown={(event) => {
-                    const key = event.key.toUpperCase();
-                    if (event.key === "Escape" || key === "N") { event.preventDefault(); event.stopPropagation(); answerLowPrice(false); return; }
-                    if (key === "Y") { event.preventDefault(); answerLowPrice(true); return; }
-                    if (event.key.startsWith("Arrow")) {
-                      event.preventDefault();
-                      const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
-                      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-                      buttons[(index + 1) % buttons.length]?.focus();
-                    }
-                  }}
-                >
-                  <p className="font-semibold text-zinc-900 dark:text-zinc-100">
-                    {ur ? "یہ قیمت خریداری سے کم ہے۔ جاری رکھیں؟" : "This price is below the purchase price. Continue?"}
-                  </p>
-                  <p className="mt-1 text-xs text-zinc-500">
-                    {withUrduMeaning(askLine.name, language)}: {formatMoney(lowPriceAsk.price)} &lt; {formatMoney(costPerSaleUnit(askLine))}
-                  </p>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => answerLowPrice(true)}
-                      className="whitespace-nowrap rounded-lg border border-zinc-300 px-2 py-1 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:ring-offset-zinc-900"
-                    >
-                      Y · {ur ? "ہاں" : "Yes"}
-                    </button>
-                    <button
-                      type="button"
-                      autoFocus
-                      onClick={() => answerLowPrice(false)}
-                      className="whitespace-nowrap rounded-lg border border-emerald-600 bg-emerald-600 px-2 py-1 text-sm font-semibold text-white hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-900"
-                    >
-                      N · {ur ? "نہیں" : "No"} ({formatMoney(defaultPriceFor(askLine))})
-                    </button>
-                  </div>
-                  <p className="mt-2 text-[11px] text-zinc-400">{ur ? "نہیں = عام قیمت لگ جائے گی · ← → اور Enter" : "No puts the normal selling price · ← → and Enter"}</p>
-                </div>
-              </div>
+              <YesNoPopup
+                tone="warning"
+                focus="no"
+                question={ur ? "یہ قیمت خریداری سے کم ہے۔ جاری رکھیں؟" : "This price is below the purchase price. Continue?"}
+                detail={<>{withUrduMeaning(askLine.name, language)}: {formatMoney(lowPriceAsk.price)} &lt; {formatMoney(costPerSaleUnit(askLine))}</>}
+                yesLabel={ur ? "ہاں" : "Yes"}
+                noLabel={`${ur ? "نہیں" : "No"} (${formatMoney(defaultPriceFor(askLine))})`}
+                hint={ur ? "نہیں = عام قیمت لگ جائے گی · ← → اور Enter" : "No puts the normal selling price · ← → and Enter"}
+                onYes={() => answerLowPrice(true)}
+                onNo={() => answerLowPrice(false)}
+              />
             );
           })()}
+
+          {/* ── Hold: "Save this invoice to memory?" ── */}
+          {holdAsk && (
+            <YesNoPopup
+              question={language === "ur" ? "یہ بل میموری میں محفوظ کریں؟" : "Save this invoice to memory?"}
+              yesLabel={language === "ur" ? "ہاں" : "Yes"}
+              noLabel={language === "ur" ? "نہیں" : "No"}
+              hint={language === "ur" ? "← → اور Enter · Esc بند" : "← → and Enter · Esc to close"}
+              onYes={() => { setHoldAsk(false); holdCurrentBill(); }}
+              onNo={() => { setHoldAsk(false); focusField(searchRef.current); }}
+            />
+          )}
 
           {/* ── F4: save? print? printer? title? — boxes at the bottom of the bill ── */}
           {printAsk?.kind === "checkout" && (
@@ -2647,10 +2728,11 @@ export function CashierClient({
             {[
               { key: formatCombo(shortcuts["cashier.help"]), label: language === "ur" ? "کیز" : "Help Keys", onClick: () => setHelpOpen(true) },
               { key: "Tab", label: language === "ur" ? "پروڈکٹ" : "Products", onClick: openProductPicker },
-              { key: formatCombo(shortcuts["cashier.holdBill"]), label: language === "ur" ? "ہولڈ" : "Hold", onClick: holdCurrentBill, disabled: cart.length === 0 || !!editingSale },
-              { key: formatCombo(shortcuts["cashier.heldBills"]), label: language === "ur" ? "میموری" : "Recall", onClick: () => setShowHeldBills((v) => !v) },
+              { key: formatCombo(shortcuts["cashier.holdBill"]), label: language === "ur" ? "ہولڈ" : "Hold", onClick: () => keyActionsRef.current.hold(), disabled: cart.length === 0 || !!editingSale },
+              { key: formatCombo(shortcuts["cashier.heldBills"]), label: language === "ur" ? "میموری" : "Recall", onClick: () => { setHighlightedHeld(0); setShowHeldBills((v) => !v); } },
               { key: formatCombo(shortcuts["cashier.purchase"]), label: language === "ur" ? "خریداری" : "Purchase", onClick: goToPurchase, disabled: !!editingSale },
               { key: formatCombo(shortcuts["cashier.expand"]), label: expanded ? (language === "ur" ? "مینو" : "Menu") : (language === "ur" ? "بڑی اسکرین" : "Expand"), onClick: toggleExpanded },
+              ...(canEditInventory ? [{ key: formatCombo(shortcuts["cashier.newProduct"]), label: language === "ur" ? "نیا آئٹم" : "New Item", onClick: () => keyActionsRef.current.newProduct() }] : []),
             ].map((item) => (
               <button key={item.key + item.label} type="button" tabIndex={-1} onClick={item.onClick} disabled={item.disabled} className="rounded px-2 py-0.5 hover:bg-zinc-200 disabled:opacity-50 dark:hover:bg-zinc-700">
                 <span className="font-bold">{item.key}</span>-{item.label}
@@ -2742,11 +2824,21 @@ export function CashierClient({
               justAddedProductRef.current = null;
               return;
             }
+            if (editProductId) {
+              // Back to the product list, where Tab was pressed
+              setEditProductId(null);
+              requestAnimationFrame(() => openProductPicker());
+              return;
+            }
             requestAnimationFrame(() => focusField(searchRef.current));
           }}
+          product={editProductId ? { id: editProductId } : null}
           suppliers={supplierOptions}
           initialName={addProductName}
-          onSuccess={handleProductCreated}
+          onSuccess={(result, values) => {
+            if (result.isNew) handleProductCreated(result, values);
+            else handleProductEdited(result.id, values);
+          }}
         />
       )}
       </>

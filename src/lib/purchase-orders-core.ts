@@ -29,7 +29,11 @@ export async function receiveIntoStock(tx: Tx, organizationId: string, poNumber:
   for (const item of items) {
     await tx.product.updateMany({
       where: { id: item.productId, organizationId },
-      data: { currentStock: { increment: item.quantity } },
+      // The purchase price becomes the product's cost price, so Sales shows the right cost and profit
+      data: {
+        currentStock: { increment: item.quantity },
+        ...(item.cost > 0 ? { costPrice: item.cost } : {}),
+      },
     });
     await tx.inventoryLog.create({
       data: {
@@ -46,6 +50,7 @@ export async function receiveIntoStock(tx: Tx, organizationId: string, poNumber:
 export function revalidateStockPages() {
   revalidatePath("/purchase-orders");
   revalidatePath("/inventory");
+  revalidatePath("/cashier");
   revalidatePath("/dashboard");
   revalidatePath("/forecasts");
 }

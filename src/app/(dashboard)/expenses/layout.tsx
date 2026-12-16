@@ -6,7 +6,8 @@ export default async function ExpensesLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const canAccess = await canCurrentUserAccessPage("accounts");
+  // Expense page also holds the Labour tab
+  const canAccess = (await canCurrentUserAccessPage("accounts")) || (await canCurrentUserAccessPage("labour"));
   if (!canAccess) {
     redirect("/dashboard");
   }

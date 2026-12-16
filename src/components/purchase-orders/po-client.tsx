@@ -90,7 +90,8 @@ export function PurchaseOrdersClient({
   organizationId,
   canManagePurchaseOrders,
   suppliers,
-  products,
+  products: initialProducts,
+  canEditInventory = false,
   initialSupplierFilter = "all",
   fromSale = false,
 }: {
@@ -99,12 +100,16 @@ export function PurchaseOrdersClient({
   canManagePurchaseOrders: boolean;
   suppliers: Supplier[];
   products: ProductOption[];
+  /** May add and edit products from the purchase screen (F8 / Tab in the product list) */
+  canEditInventory?: boolean;
   initialSupplierFilter?: string;
   /** Opened with F6 from the sale screen: start on a new purchase, and Esc / save go back to the sale */
   fromSale?: boolean;
 }) {
   const { t, language } = useI18n();
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(initialPOs);
+  // Products can be added / edited from the purchase screen, so the list lives here
+  const [products, setProducts] = useState<ProductOption[]>(initialProducts);
   const [expandedPO, setExpandedPO] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [search, setSearch] = useState("");
@@ -426,6 +431,10 @@ export function PurchaseOrdersClient({
         title={editingPO ? `${language === "ur" ? "ترمیم" : "Edit"} ${editingPO.poNumber}` : (language === "ur" ? "خریداری انوائس" : "Purchase Invoice")}
         suppliers={suppliers}
         products={products}
+        canEditInventory={canEditInventory}
+        onProductSaved={(saved) =>
+          setProducts((prev) => [...prev.filter((p) => p.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)))
+        }
         lastPurchaseByProduct={lastPurchaseByProduct}
         supplierId={selectedSupplierId}
         onSupplierChange={setSelectedSupplierId}

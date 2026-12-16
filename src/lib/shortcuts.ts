@@ -21,12 +21,14 @@ export type ShortcutId =
   | "cashier.showPrevious"
   | "cashier.expand"
   | "cashier.purchase"
+  | "cashier.newProduct"
   | "po.help"
   | "po.new"
   | "po.save"
   | "po.supplier"
   | "po.removeLine"
   | "po.changeCost"
+  | "po.newProduct"
   | "po.expand";
 
 export interface ShortcutDefinition {
@@ -61,6 +63,7 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "cashier.showProfit", page: SALE_PAGE, label: { en: "Show / hide profit", ur: "منافع دکھائیں / چھپائیں" }, defaultCombo: "Alt+P" },
   { id: "cashier.showCost", page: SALE_PAGE, label: { en: "Show / hide cost price (in the Pack row)", ur: "لاگت دکھائیں / چھپائیں (پیک والی لائن میں)" }, defaultCombo: "Alt+I" },
   { id: "cashier.showPrevious", page: SALE_PAGE, label: { en: "Show / hide customer's last rate", ur: "کسٹمر کا پچھلا ریٹ دکھائیں / چھپائیں" }, defaultCombo: "Alt+L" },
+  { id: "cashier.newProduct", page: SALE_PAGE, label: { en: "New item (add a product)", ur: "نیا آئٹم (پروڈکٹ شامل کریں)" }, defaultCombo: "F8" },
 
   { id: "po.help", page: PURCHASE_PAGE, label: { en: "Show all keys (this list)", ur: "تمام کیز دکھائیں" }, defaultCombo: "F1" },
   { id: "po.new", page: PURCHASE_PAGE, label: { en: "New purchase", ur: "نئی خریداری" }, defaultCombo: "F2" },
@@ -69,16 +72,17 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "po.supplier", page: PURCHASE_PAGE, label: { en: "Change supplier", ur: "سپلائر تبدیل کریں" }, defaultCombo: "Alt+S" },
   { id: "po.removeLine", page: PURCHASE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
   { id: "po.changeCost", page: PURCHASE_PAGE, label: { en: "Change cost of the selected line", ur: "منتخب لائن کی لاگت تبدیل کریں" }, defaultCombo: "Alt+C" },
+  { id: "po.newProduct", page: PURCHASE_PAGE, label: { en: "New item (add a product)", ur: "نیا آئٹم (پروڈکٹ شامل کریں)" }, defaultCombo: "F8" },
 ];
 
 export const FIXED_SHORTCUTS: FixedShortcut[] = [
-  { page: SALE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
+  { page: SALE_PAGE, keys: "Tab", label: { en: "Open the product list · in the open list: edit the highlighted product", ur: "پروڈکٹ لسٹ کھولیں · کھلی لسٹ میں: منتخب پروڈکٹ میں ترمیم" } },
   { page: SALE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / customer list · in the bill: line above / below", ur: "پروڈکٹ / کسٹمر لسٹ میں اوپر نیچے · بل میں: اوپر / نیچے والی لائن" } },
   { page: SALE_PAGE, keys: "Enter", label: { en: "Add the highlighted product (or create a new one if nothing matches)", ur: "منتخب پروڈکٹ شامل کریں (یا نئی بنائیں اگر کچھ نہ ملے)" } },
   { page: SALE_PAGE, keys: "Enter", label: { en: "In a cart line: Price → Qty → Discount → new line", ur: "کارٹ لائن میں: قیمت ← مقدار ← ڈسکاؤنٹ ← نئی لائن" } },
   { page: SALE_PAGE, keys: "Ctrl + Enter", label: { en: "Save bill & print (same as F4)", ur: "بل محفوظ اور پرنٹ (F4 کی طرح)" } },
   { page: SALE_PAGE, keys: "Esc", label: { en: "Close the list / cancel a cost change", ur: "لسٹ بند کریں / لاگت کی تبدیلی منسوخ" } },
-  { page: PURCHASE_PAGE, keys: "Tab", label: { en: "Open the product list", ur: "پروڈکٹ لسٹ کھولیں" } },
+  { page: PURCHASE_PAGE, keys: "Tab", label: { en: "Open the product list · in the open list: edit the highlighted product", ur: "پروڈکٹ لسٹ کھولیں · کھلی لسٹ میں: منتخب پروڈکٹ میں ترمیم" } },
   { page: PURCHASE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / supplier list · in the bill: line above / below", ur: "پروڈکٹ / سپلائر لسٹ میں اوپر نیچے · بل میں: اوپر / نیچے والی لائن" } },
   { page: PURCHASE_PAGE, keys: "Enter", label: { en: "Add the highlighted product · in a line: Cost → Qty → new line", ur: "منتخب پروڈکٹ شامل کریں · لائن میں: لاگت ← مقدار ← نئی لائن" } },
   { page: PURCHASE_PAGE, keys: "Esc", label: { en: "Close the list / leave the purchase screen", ur: "لسٹ بند کریں / خریداری اسکرین سے باہر" } },

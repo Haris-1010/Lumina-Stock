@@ -1,5 +1,6 @@
 "use server";
 
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireActionPermission } from "@/lib/permissions";
 import { revalidatePath } from "next/cache";
@@ -18,6 +19,92 @@ export interface ProductFormInput {
   leadTimeDays: number;
   supplierId?: string | null;
   expiresAt?: string | null; // ISO date string, e.g. "2025-12-31"
+  wholesalePrice?: number | null;
+  /** Crtn / box quantity */
+  unitsPerCase?: number;
+  /** Extra item details from the Add Item screen, kept in the product's metadata */
+  details?: ProductDetails;
+}
+
+/** Item details that have no column of their own (stored under metadata.details). */
+export interface ProductDetails {
+  generic?: string;
+  packSize?: string;
+  /** Purchase / trade price as % below the retail price */
+  tradePct?: number | null;
+  /** Wholesale price as % below the retail price */
+  wholesalePct?: number | null;
+  bonusBuy?: number | null;
+  bonusFree?: number | null;
+  saleDiscountPct?: number | null;
+  saleTax?: number | null;
+  saleOnRetail?: boolean;
+  saleTaxOnBonus?: boolean;
+  itemCategory?: string;
+  itemType?: string;
+  expiryMonths?: number | null;
+  location?: string;
+}
+
+/** Keep only known detail keys with sane values. */
+function cleanDetails(details: ProductDetails | undefined): ProductDetails {
+  if (!details) return {};
+  const text = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 120) : "");
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, v) : null);
+  return {
+    generic: text(details.generic),
+    packSize: text(details.packSize),
+    tradePct: num(details.tradePct),
+    wholesalePct: num(details.wholesalePct),
+    bonusBuy: num(details.bonusBuy),
+    bonusFree: num(details.bonusFree),
+    saleDiscountPct: num(details.saleDiscountPct),
+    saleTax: num(details.saleTax),
+    saleOnRetail: Boolean(details.saleOnRetail),
+    saleTaxOnBonus: Boolean(details.saleTaxOnBonus),
+    itemCategory: text(details.itemCategory),
+    itemType: text(details.itemType),
+    expiryMonths: num(details.expiryMonths),
+    location: text(details.location),
+  };
+}
+
+/** Product metadata with the details merged in (other metadata keys are kept). */
+function withDetails(metadata: unknown, details: ProductDetails | undefined) {
+  const base = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : {};
+  if (!details) return base;
+  return { ...base, details: cleanDetails(details) } as Record<string, unknown>;
+}
+
+/** Everything the Add / Edit Item screen shows, for one product. */
+export async function getProductForEdit(productId: string) {
+  let profile: Awaited<ReturnType<typeof requireActionPermission>>;
+  try {
+    profile = await requireActionPermission("inventoryEdit");
+  } catch {
+    return { error: "You do not have permission to edit products." };
+  }
+  const product = await db.product.findFirst({
+    where: { id: productId, organizationId: profile.user.organizationId, deletedAt: null },
+    select: {
+      id: true, sku: true, name: true, description: true, category: true, niche: true,
+      currentStock: true, costPrice: true, sellingPrice: true, reorderPoint: true, leadTimeDays: true,
+      supplierId: true, expiresAt: true, wholesalePrice: true, unitsPerCase: true, metadata: true,
+    },
+  });
+  if (!product) return { error: "Product not found." };
+  const meta = product.metadata && typeof product.metadata === "object" && !Array.isArray(product.metadata)
+    ? (product.metadata as Record<string, unknown>)
+    : {};
+  const { metadata: _metadata, expiresAt, ...rest } = product;
+  void _metadata;
+  return {
+    product: {
+      ...rest,
+      expiresAt: expiresAt ? expiresAt.toISOString().slice(0, 10) : null,
+      details: (meta.details ?? {}) as ProductDetails,
+    },
+  };
 }
 
 export interface ProductFormResult {
@@ -41,6 +128,7 @@ export async function createProductForCurrentOrganization(
   const category = (input.category || "Uncategorized").trim();
 
   if (!sku || !name) return { error: "SKU and name are required." };
+  if (!Number.isFinite(input.sellingPrice) || !Number.isFinite(input.costPrice)) return { error: "Enter the retail and purchase price." };
   if (sku.length > 80) return { error: "SKU must be 80 characters or less." };
   if (name.length > 200) return { error: "Name must be 200 characters or less." };
 
@@ -75,6 +163,9 @@ export async function createProductForCurrentOrganization(
       supplierId: input.supplierId || null,
       organizationId: orgId,
       expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+      wholesalePrice: input.wholesalePrice != null && Number.isFinite(input.wholesalePrice) ? Math.max(0, Number(input.wholesalePrice.toFixed(2))) : null,
+      unitsPerCase: Math.max(1, Math.floor(input.unitsPerCase ?? 1)),
+      ...(input.details ? { metadata: withDetails(null, input.details) as Prisma.InputJsonValue } : {}),
     },
   });
 
@@ -147,6 +238,11 @@ export async function updateProductForCurrentOrganization(
         leadTimeDays: Math.max(1, Math.floor(input.leadTimeDays ?? 7)),
         supplierId: input.supplierId || null,
         expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+        ...(input.wholesalePrice !== undefined
+          ? { wholesalePrice: input.wholesalePrice != null && Number.isFinite(input.wholesalePrice) ? Math.max(0, Number(input.wholesalePrice.toFixed(2))) : null }
+          : {}),
+        ...(input.unitsPerCase !== undefined ? { unitsPerCase: Math.max(1, Math.floor(input.unitsPerCase)) } : {}),
+        ...(input.details ? { metadata: withDetails(product.metadata, input.details) } : {}),
       },
     });
 

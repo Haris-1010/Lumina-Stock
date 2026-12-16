@@ -11,6 +11,8 @@ import { withUrduMeaning } from "@/lib/urdu-glossary";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { PURCHASE_PAGE, formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
 import { setFocusMode, useFocusMode } from "@/lib/focus-mode";
+import { ProductFormDialog } from "@/components/inventory/product-form-dialog";
+import type { ProductFormInput } from "@/lib/actions/inventory";
 
 /** Shown when a purchase has no supplier; the server saves it under this name */
 const WALK_IN_SUPPLIER = "Walk-in Supplier";
@@ -66,6 +68,8 @@ export function PurchaseEntry({
   lastNumber,
   suppliers,
   products,
+  canEditInventory = false,
+  onProductSaved,
   lastPurchaseByProduct,
   supplierId,
   onSupplierChange,
@@ -83,6 +87,10 @@ export function PurchaseEntry({
   lastNumber?: string | null;
   suppliers: Array<{ id: string; name: string }>;
   products: PurchaseEntryProduct[];
+  /** May add (F8) and edit (Tab in the list) products */
+  canEditInventory?: boolean;
+  /** A product was added or changed from this screen */
+  onProductSaved?: (product: PurchaseEntryProduct) => void;
   lastPurchaseByProduct: Map<string, LastPurchase>;
   supplierId: string;
   onSupplierChange: (id: string) => void;
@@ -123,6 +131,9 @@ export function PurchaseEntry({
   const [highlightedProduct, setHighlightedProduct] = useState(0);
   const [keyboardSelection, setKeyboardSelection] = useState(false);
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
+  // Add / edit item screen: open, and which product (null = new)
+  const [itemForm, setItemForm] = useState<{ productId: string | null; name: string } | null>(null);
+  const justAddedRef = useRef<string | null>(null);
   // Rate / Qty being typed: the line (and NET) changes only when the box is finished (Enter / leaving it)
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // Where the cursor was before Tab opened the product list — it goes back there if the product is already added
@@ -219,6 +230,28 @@ export function PurchaseEntry({
     setTimeout(() => focusField(costRefs.current[product.id]), 30);
   }
 
+  /** Saved from the item screen: update the list; a new product also goes on this purchase. */
+  function handleItemSaved(result: { id: string; isNew: boolean }, values: ProductFormInput) {
+    const saved: PurchaseEntryProduct = {
+      id: result.id,
+      sku: values.sku.trim(),
+      name: values.name.trim(),
+      category: values.category,
+      costPrice: Number(values.costPrice) || 0,
+      currentStock: Math.max(0, Math.floor(Number(values.currentStock) || 0)),
+      supplierId: values.supplierId ?? null,
+    };
+    onProductSaved?.(saved);
+    setSearch("");
+    if (result.isNew) {
+      justAddedRef.current = saved.id;
+      setActiveProductId(saved.id);
+      onLinesChange((prev) => [...prev.filter((l) => l.productId), { productId: saved.id, quantity: 1, cost: saved.costPrice }]);
+      setTimeout(() => focusField(costRefs.current[saved.id]), 80);
+    }
+    // An edited product's lines keep their typed cost; only the list shows the new details
+  }
+
   /** ↑ / ↓ in a line: same box on the line above / below. Below the last line is the new empty line. */
   function moveToLine(productId: string, direction: -1 | 1, refs: React.RefObject<Record<string, HTMLInputElement | null>>) {
     const index = visibleLines.findIndex((l) => l.productId === productId);
@@ -282,7 +315,7 @@ export function PurchaseEntry({
   useEffect(() => { visibleLinesCountRef.current = visibleLines.length; });
 
   // Latest versions of the actions for the key listener
-  const actionsRef = useRef({ save: () => {}, cancel: onCancel, removeActive: () => {}, changeCost: () => {} });
+  const actionsRef = useRef({ save: () => {}, cancel: onCancel, removeActive: () => {}, changeCost: () => {}, tab: () => {}, newProduct: () => {} });
   useEffect(() => {
     actionsRef.current = {
       // F4: save & print — first asks store name on top, Thermal or A4
@@ -290,6 +323,20 @@ export function PurchaseEntry({
       cancel: onCancel,
       removeActive: () => { if (activeLine && !isPending) removeLine(activeLine.productId); },
       changeCost: () => { if (activeLine) focusField(costRefs.current[activeLine.productId]); },
+      tab: () => {
+        const highlighted = filteredProducts[highlightedProduct];
+        if (showProductList && canEditInventory && highlighted) {
+          setShowProductList(false);
+          setItemForm({ productId: highlighted.id, name: "" });
+        } else {
+          openProductPicker();
+        }
+      },
+      newProduct: () => {
+        if (!canEditInventory || isPending) return;
+        setShowProductList(false);
+        setItemForm({ productId: null, name: search.trim() });
+      },
     };
   });
 
@@ -298,7 +345,8 @@ export function PurchaseEntry({
       if (event.isComposing || document.querySelector('[role="dialog"]')) return;
       if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
         event.preventDefault();
-        openProductPicker();
+        // List already open: Tab edits the highlighted product
+        actionsRef.current.tab();
         return;
       }
       const run = (action: () => void) => {
@@ -312,6 +360,7 @@ export function PurchaseEntry({
       else if (matchesCombo(event, shortcuts["po.supplier"])) run(openSupplierPicker);
       else if (matchesCombo(event, shortcuts["po.removeLine"])) run(actions.removeActive);
       else if (matchesCombo(event, shortcuts["po.changeCost"])) run(actions.changeCost);
+      else if (matchesCombo(event, shortcuts["po.newProduct"])) run(actions.newProduct);
       else if (event.key === "Escape" && !event.defaultPrevented) {
         // Esc in a list closes the list (handled there); otherwise it leaves the purchase screen
         run(() => {
@@ -680,6 +729,7 @@ export function PurchaseEntry({
               { key: "Tab", label: ur ? "پروڈکٹ" : "Products", onClick: openProductPicker },
               { key: formatCombo(shortcuts["po.supplier"]), label: ur ? "سپلائر" : "Supplier", onClick: openSupplierPicker },
               { key: formatCombo(shortcuts["po.expand"]), label: expanded ? (ur ? "مینو" : "Menu") : (ur ? "بڑی اسکرین" : "Expand"), onClick: toggleExpanded },
+              ...(canEditInventory ? [{ key: formatCombo(shortcuts["po.newProduct"]), label: ur ? "نیا آئٹم" : "New Item", onClick: () => actionsRef.current.newProduct() }] : []),
               { key: "Esc", label: ur ? "واپس" : "Exit", onClick: onCancel },
             ].map((item) => (
               <button key={item.key + item.label} type="button" tabIndex={-1} onClick={item.onClick} className="rounded px-2 py-0.5 hover:bg-zinc-200 dark:hover:bg-zinc-700">
@@ -699,6 +749,25 @@ export function PurchaseEntry({
       </fieldset>
 
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} page={PURCHASE_PAGE} />
+
+      {canEditInventory && (
+        <ProductFormDialog
+          open={itemForm !== null}
+          onOpenChange={(open) => {
+            if (open) return;
+            const wasEditing = itemForm?.productId ?? null;
+            setItemForm(null);
+            if (justAddedRef.current) { justAddedRef.current = null; return; }
+            // Back to the product list after an edit, else to the new line
+            if (wasEditing) requestAnimationFrame(() => openProductPicker());
+            else requestAnimationFrame(() => focusField(searchRef.current));
+          }}
+          product={itemForm?.productId ? { id: itemForm.productId } : null}
+          suppliers={suppliers.filter((s) => s.name !== WALK_IN_SUPPLIER)}
+          initialName={itemForm?.name ?? ""}
+          onSuccess={(result, values) => handleItemSaved(result, values)}
+        />
+      )}
     </div>
   );
 }

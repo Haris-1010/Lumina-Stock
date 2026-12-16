@@ -166,6 +166,7 @@ export async function createWorker(
   });
 
   revalidatePath("/labour");
+  revalidatePath("/expenses");
   revalidatePath("/dashboard");
 
   return { success: true, workerId: worker.id };
@@ -207,6 +208,7 @@ export async function updateWorker(
   });
 
   revalidatePath("/labour");
+  revalidatePath("/expenses");
   revalidatePath(`/labour/${workerId}`);
 
   return { success: true, workerId };
@@ -237,6 +239,7 @@ export async function deleteWorker(
   });
 
   revalidatePath("/labour");
+  revalidatePath("/expenses");
   revalidatePath("/dashboard");
 
   return { success: true };
@@ -285,6 +288,7 @@ export async function markBulkAttendance(entries: AttendanceFormInput[]) {
   }
 
   revalidatePath("/labour");
+  revalidatePath("/expenses");
   revalidatePath("/labour/attendance");
 
   return { success: true };
@@ -363,6 +367,7 @@ export async function createPayment(
   });
 
   revalidatePath("/labour");
+  revalidatePath("/expenses");
 
   return { success: true, paymentId: payment.id };
 }

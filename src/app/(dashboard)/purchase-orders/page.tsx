@@ -49,6 +49,7 @@ export default async function PurchaseOrdersPage({
   const canManagePurchaseOrders = Boolean(
     permissionProfile?.permissions.actions.purchaseOrdersManage
   );
+  const canEditInventory = Boolean(permissionProfile?.permissions.actions.inventoryEdit);
 
   return (
     // While a purchase is being entered, its own Purchase Invoice bar replaces this heading
@@ -68,7 +69,7 @@ export default async function PurchaseOrdersPage({
                 "Click 'Create PO' and select the supplier.",
                 "Add the products, quantities and unit costs you bought.",
                 "Save — stock is added immediately and the PO is marked RECEIVED.",
-                "Each PO gets a short number (001, 002 …) shown with the supplier name.",
+                "Each PO gets a 6-digit number (000001, 000002 …) shown with the supplier name.",
               ],
             },
             {
@@ -92,6 +93,7 @@ export default async function PurchaseOrdersPage({
         canManagePurchaseOrders={canManagePurchaseOrders}
         suppliers={suppliers}
         products={products}
+        canEditInventory={canEditInventory}
         initialSupplierFilter={initialSupplierFilter ?? "all"}
         fromSale={from === "sale"}
       />

@@ -15,9 +15,9 @@ import {
   Settings,
   Truck,
   Database,
-  HardHat,
   Wallet,
   Banknote,
+  TrendingUp,
   type LucideIcon,
 } from "lucide-react";
 import { LuminaLogomark } from "@/components/brand/lumina-logo";
@@ -31,7 +31,8 @@ type NavigationItem = {
   label?: string;
   href: string;
   icon: LucideIcon;
-  permissionKey?: PagePermissionKey;
+  /** Shown when the user may open any one of these pages */
+  permissionKey?: PagePermissionKey | PagePermissionKey[];
 };
 
 const navigation: NavigationItem[] = [
@@ -45,9 +46,10 @@ const navigation: NavigationItem[] = [
   { key: "nav.suppliers", href: "/suppliers", icon: Truck, permissionKey: "inventory" },
   { key: "nav.purchases", label: "Purchases", href: "/purchase-orders", icon: FileText, permissionKey: "purchaseOrders" },
   { key: "nav.invoices", href: "/invoices", icon: ReceiptText, permissionKey: "invoices" },
-  { key: "nav.labour", href: "/labour", icon: HardHat, permissionKey: "labour" },
   { key: "nav.settings", href: "/settings", icon: Settings, permissionKey: "settings" },
-  { key: "nav.expenses", href: "/expenses", icon: Banknote, permissionKey: "accounts" },
+  // Labour is a tab on the Expense page
+  { key: "nav.expenses", href: "/expenses", icon: Banknote, permissionKey: ["accounts", "labour"] },
+  { key: "nav.profitLoss", href: "/profit-loss", icon: TrendingUp, permissionKey: "accounts" },
 ];
 
 export function Sidebar({
@@ -103,7 +105,8 @@ export function Sidebar({
 
       <nav className="flex-1 overflow-y-auto space-y-0.5 px-2 py-3 custom-scrollbar">
         {navigation.map((item) => {
-          if (item.permissionKey && pagePermissions && !pagePermissions[item.permissionKey]) {
+          const keys = item.permissionKey ? ([] as PagePermissionKey[]).concat(item.permissionKey) : [];
+          if (keys.length > 0 && pagePermissions && !keys.some((key) => pagePermissions[key])) {
             return null;
           }
           return (
