@@ -23,7 +23,7 @@ const BOX =
 
 /** Rate / Qty boxes in a purchase line: large digits, no border or padding around them. */
 const LINE_BOX =
-  "h-8 rounded-sm border-0 bg-transparent px-0.5 py-0 text-lg font-bold tabular-nums text-zinc-950 dark:text-white shadow-none focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:bg-zinc-900 dark:focus-visible:ring-emerald-500";
+  "h-8 rounded-sm border-0 bg-transparent px-0.5 py-0 text-lg font-bold tabular-nums text-zinc-950 dark:text-white shadow-none selection:bg-transparent selection:text-inherit focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:bg-zinc-900 dark:focus-visible:ring-emerald-500";
 
 /** Product list columns: product · company · cost · stock, with clear space between them. */
 const PICKER_COLUMNS = "grid grid-cols-[minmax(0,1fr)_minmax(120px,220px)_110px_90px] gap-x-8";
