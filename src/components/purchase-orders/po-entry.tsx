@@ -114,6 +114,14 @@ export function PurchaseEntry({
   const ur = language === "ur";
   const shortcuts = useShortcutBindings();
   const [expanded, toggleExpanded] = useFocusMode();
+  // Reload / closing the window with lines on the purchase: the browser asks first
+  const hasLines = lines.length > 0;
+  useEffect(() => {
+    if (!hasLines) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasLines]);
   const [helpOpen, setHelpOpen] = useState(false);
   const [askPrint, setAskPrint] = useState(false);
   // The purchase screen always opens expanded (no side menu). F7 still shows the menu for this visit.
@@ -364,7 +372,7 @@ export function PurchaseEntry({
       else if (matchesCombo(event, shortcuts["po.help"])) run(() => setHelpOpen(true));
       else if (matchesCombo(event, shortcuts["po.expand"])) run(toggleExpanded);
       else if (matchesCombo(event, shortcuts["po.supplier"])) run(openSupplierPicker);
-      else if (matchesCombo(event, shortcuts["po.removeLine"])) run(actions.removeActive);
+      else if (matchesCombo(event, shortcuts["po.removeLine"]) || matchesCombo(event, "Alt+R")) run(actions.removeActive);
       else if (matchesCombo(event, shortcuts["po.changeCost"])) run(actions.changeCost);
       else if (matchesCombo(event, shortcuts["po.newProduct"])) run(actions.newProduct);
       else if (event.key === "Escape" && !event.defaultPrevented) {

@@ -338,6 +338,14 @@ export function CashierClient({
   const [expanded, toggleExpanded] = useFocusMode();
   // The sale screen always opens expanded (no side menu). F7 still shows the menu for this visit.
   useEffect(() => { setFocusMode(true); }, []);
+  // Reload / closing the window with lines on the bill: the browser asks first (the bill would be lost)
+  const hasBillLines = mode === "pos" && cart.length > 0;
+  useEffect(() => {
+    if (!hasBillLines) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasBillLines]);
   // Date on the counter screen — read on the client only, so it is the shop PC's date
   const todayLabel = useSyncExternalStore(noSubscribe, todayDdMmYyyy, () => "");
   // "This product has been entered at line N" — shown for a moment when a product is added again
@@ -446,7 +454,7 @@ export function CashierClient({
         setHighlightedCustomer(0);
         requestAnimationFrame(() => focusField(customerSearchRef.current));
       });
-      else if (matchesCombo(event, shortcuts["cashier.removeLine"])) run(actions.removeLine);
+      else if (matchesCombo(event, shortcuts["cashier.removeLine"]) || matchesCombo(event, "Alt+R")) run(actions.removeLine);
       else if (matchesCombo(event, shortcuts["cashier.changeRate"])) run(actions.changeRate);
       else if (matchesCombo(event, shortcuts["cashier.paidNow"])) run(() => focusField(paidNowRef.current));
       else if (matchesCombo(event, shortcuts["cashier.showProfit"])) run(() => setShowProfit((v) => !v));

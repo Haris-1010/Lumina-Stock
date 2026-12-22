@@ -70,7 +70,7 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "cashier.expand", page: SALE_PAGE, label: { en: "Expand screen (hide / show side menu)", ur: "اسکرین بڑی کریں (سائیڈ مینو چھپائیں / دکھائیں)" }, defaultCombo: "F7" },
   { id: "cashier.purchase", page: SALE_PAGE, label: { en: "Go to Purchase (Esc comes back to this bill)", ur: "خریداری پر جائیں (Esc سے اسی بل پر واپس)" }, defaultCombo: "F6" },
   { id: "cashier.customer", page: SALE_PAGE, label: { en: "Change customer (bill header)", ur: "کسٹمر تبدیل کریں (بل ہیڈر)" }, defaultCombo: "Alt+H" },
-  { id: "cashier.removeLine", page: SALE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
+  { id: "cashier.removeLine", page: SALE_PAGE, label: { en: "Remove the selected line (Alt + R also works)", ur: "منتخب لائن ہٹائیں (Alt + R بھی)" }, defaultCombo: "Ctrl+R" },
   { id: "cashier.changeRate", page: SALE_PAGE, label: { en: "Change rate of the selected line", ur: "منتخب لائن کا ریٹ تبدیل کریں" }, defaultCombo: "Alt+C" },
   { id: "cashier.paidNow", page: SALE_PAGE, label: { en: "Go to amount paid now", ur: "ادا شدہ رقم پر جائیں" }, defaultCombo: "Alt+A" },
   { id: "cashier.showProfit", page: SALE_PAGE, label: { en: "Show / hide profit", ur: "منافع دکھائیں / چھپائیں" }, defaultCombo: "Alt+P" },
@@ -83,7 +83,7 @@ export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
   { id: "po.save", page: PURCHASE_PAGE, label: { en: "Save purchase & print (stock is added; asks store name, Thermal or A4)", ur: "خریداری محفوظ اور پرنٹ (اسٹاک شامل؛ اسٹور کا نام، تھرمل یا A4 پوچھے گا)" }, defaultCombo: "F4" },
   { id: "po.expand", page: PURCHASE_PAGE, label: { en: "Expand screen (hide / show side menu)", ur: "اسکرین بڑی کریں (سائیڈ مینو چھپائیں / دکھائیں)" }, defaultCombo: "F7" },
   { id: "po.supplier", page: PURCHASE_PAGE, label: { en: "Change supplier", ur: "سپلائر تبدیل کریں" }, defaultCombo: "Alt+S" },
-  { id: "po.removeLine", page: PURCHASE_PAGE, label: { en: "Remove the selected line", ur: "منتخب لائن ہٹائیں" }, defaultCombo: "Alt+R" },
+  { id: "po.removeLine", page: PURCHASE_PAGE, label: { en: "Remove the selected line (Alt + R also works)", ur: "منتخب لائن ہٹائیں (Alt + R بھی)" }, defaultCombo: "Ctrl+R" },
   { id: "po.changeCost", page: PURCHASE_PAGE, label: { en: "Change cost of the selected line", ur: "منتخب لائن کی لاگت تبدیل کریں" }, defaultCombo: "Alt+C" },
   { id: "po.newProduct", page: PURCHASE_PAGE, label: { en: "New item (add a product)", ur: "نیا آئٹم (پروڈکٹ شامل کریں)" }, defaultCombo: "F8" },
 ];
@@ -120,7 +120,8 @@ export function shortcutsForPage(page: { en: string }, bindings: Record<Shortcut
 }
 
 /** Keys the browser keeps for itself — they cannot be used as shortcuts. */
-const RESERVED = new Set(["F5", "F11", "F12", "Ctrl+R", "Ctrl+W", "Ctrl+T", "Ctrl+N", "Ctrl+L", "Ctrl+P", "Ctrl+Tab", "Alt+F4", "Alt+D", "Alt+E", "Alt+F", "Ctrl+Shift+I", "Ctrl+Shift+J"]);
+// Ctrl+R is not here: on the Sale / Purchase screens it removes the selected line (the page never reloads there)
+const RESERVED = new Set(["F5", "F11", "F12", "Ctrl+W", "Ctrl+T", "Ctrl+N", "Ctrl+L", "Ctrl+P", "Ctrl+Tab", "Alt+F4", "Alt+D", "Alt+E", "Alt+F", "Ctrl+Shift+I", "Ctrl+Shift+J"]);
 
 // v2: the sale keys were re-mapped to match the old counter software (F2 hold, F3 recall, F4 save …)
 const STORAGE_KEY = "lumina.shortcuts.v2";
@@ -152,10 +153,16 @@ export function matchesCombo(event: KeyboardEvent, combo: string): boolean {
   return comboFromEvent(event) === combo;
 }
 
+/** Pages where a reload would throw away the bill being typed: Ctrl+R / F5 never reload them. */
+export function isBillScreen(pathname: string) {
+  return pathname === "/cashier" || pathname === "/purchase-orders";
+}
+
 /** Why a combo cannot be used, or null if it is fine. */
 export function validateCombo(combo: string, id: ShortcutId, bindings: Record<ShortcutId, string>): string | null {
   if (/^Alt\+[0-9]$/.test(combo)) return "Alt + number keys open the pages of the side menu.";
   if (RESERVED.has(combo)) return "This key is used by the browser.";
+  if (combo === "Ctrl+R" && !id.endsWith(".removeLine")) return "Ctrl + R reloads the page — only Remove line may use it.";
   const isFunctionKey = /^F([1-9]|1[0-2])$/.test(combo.split("+").pop() ?? "");
   const hasModifier = /^(Ctrl|Alt)\+/.test(combo);
   if (!isFunctionKey && !hasModifier) return "Use an F-key (F1–F12) or hold Ctrl / Alt with a key, so normal typing still works.";

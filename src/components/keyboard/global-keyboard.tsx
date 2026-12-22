@@ -26,7 +26,7 @@ import { useTheme } from "@/components/providers/theme-provider";
 import { navigationHotkey, visibleNavigation } from "@/components/layout/sidebar";
 import { setLanguagePreference } from "@/lib/actions/language";
 import { signOut } from "@/lib/actions/auth";
-import { EVERYWHERE, formatCombo, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
+import { EVERYWHERE, comboFromEvent, formatCombo, isBillScreen, matchesCombo, useShortcutBindings } from "@/lib/shortcuts";
 import { enterFullscreen, forgetFullscreenIfLeft, useFullscreen, wantsFullscreen } from "@/lib/fullscreen";
 import { isExpandablePath, useAppExpanded, useFocusMode } from "@/lib/focus-mode";
 import type { PagePermissionMap } from "@/lib/permission-definitions";
@@ -233,6 +233,18 @@ export function GlobalKeyboard({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+
+  // Sale / Purchase: Ctrl+R (remove line) and F5 must never reload the page and lose the bill.
+  // Only the browser's reload is stopped here; the screen's own key handler still runs.
+  useEffect(() => {
+    if (!isBillScreen(pathname)) return;
+    const onKey = (event: KeyboardEvent) => {
+      const combo = comboFromEvent(event);
+      if (combo === "Ctrl+R" || combo === "Ctrl+Shift+R" || combo === "F5" || combo === "Ctrl+F5") event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [pathname]);
 
   // Full screen works everywhere, even while typing in a box
   useEffect(() => {
