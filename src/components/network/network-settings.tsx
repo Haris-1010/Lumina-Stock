@@ -44,12 +44,13 @@ export function NetworkSettings({ initialServer }: { initialServer: LanServerInf
   const [devices, setDevices] = useState<Device[]>([]);
   const [myId, setMyId] = useState("");
   const [onMain, setOnMain] = useState(false);
+  const [origin, setOrigin] = useState("");
   const [test, setTest] = useState<{ ok: boolean; ms: number } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
     // Read on the client only: localStorage and the address in the browser bar
-    const id = requestAnimationFrame(() => { setMyId(getDeviceId()); setOnMain(isOnMainComputer()); });
+    const id = requestAnimationFrame(() => { setMyId(getDeviceId()); setOnMain(isOnMainComputer()); setOrigin(window.location.origin); });
     return () => cancelAnimationFrame(id);
   }, []);
 
@@ -109,7 +110,13 @@ export function NetworkSettings({ initialServer }: { initialServer: LanServerInf
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {shown.length === 0 ? (
+          {server.cloud ? (
+            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+              {ur
+                ? `یہ آن لائن (کلاؤڈ) ورژن ہے — LAN کی ضرورت نہیں۔ کسی بھی کمپیوٹر یا موبائل پر انٹرنیٹ سے یہی ایڈریس کھولیں: ${origin}`
+                : `This is the online (cloud) version — no LAN needed. Open this same address on any computer or phone with internet: ${origin}`}
+            </p>
+          ) : shown.length === 0 ? (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
               {ur
                 ? "اس کمپیوٹر کا کوئی نیٹ ورک ایڈریس نہیں ملا — LAN کیبل لگائیں یا وائی فائی سے جوڑیں، پھر یہ صفحہ دوبارہ کھولیں۔"

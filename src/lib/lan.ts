@@ -24,6 +24,8 @@ export interface LanServerInfo {
   port: string;
   addresses: LanAddress[];
   platform: string;
+  /** Online (cloud) install, e.g. Vercel: there is no shop LAN — any computer opens the site's own address. */
+  cloud: boolean;
 }
 
 export interface LanDevice {
@@ -55,7 +57,8 @@ export function getLanServerInfo(): LanServerInfo {
   }
   // Shop network (Ethernet / Wi-Fi) first, then anything else (VPN, Docker …)
   addresses.sort((a, b) => Number(b.isPrivate) - Number(a.isPrivate) || a.address.localeCompare(b.address));
-  return { computerName: os.hostname(), port, addresses, platform: process.platform };
+  const cloud = Boolean(process.env.VERCEL) || process.env.LUMINA_CLOUD === "true";
+  return { computerName: os.hostname(), port, addresses: cloud ? [] : addresses, platform: process.platform, cloud };
 }
 
 /** Computers not heard from for this long are no longer listed. */
