@@ -102,6 +102,11 @@ export function ShortcutSettings() {
                 ? "\"تبدیل کریں\" دبائیں پھر نئی کی دبائیں۔ یہ اس کمپیوٹر/براؤزر پر محفوظ ہوتی ہیں۔"
                 : "Click Change, then press the new key. Saved on this computer / browser."}
             </p>
+            <p className="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+              {ur
+                ? "لیپ ٹاپ پر F کیز کے لیے Fn دبانا پڑے تو: Ctrl + Shift + 1 … 0 ہمیشہ F1 … F10 کا کام کرتی ہیں۔ یا یہاں کسی کام کو Ctrl / Alt والی کی دے دیں۔ (اکثر لیپ ٹاپ پر Fn + Esc دبانے سے Fn لاک ہو جاتا ہے۔)"
+                : "Laptop where F-keys need Fn: Ctrl + Shift + 1 … 0 always work as F1 … F10. Or give a job a Ctrl / Alt key here instead. (On many laptops Fn + Esc turns on Fn Lock.)"}
+            </p>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={resetAll} disabled={!isChanged} className="h-8 gap-1.5 rounded-lg text-xs">
             <RotateCcw className="h-3.5 w-3.5" />

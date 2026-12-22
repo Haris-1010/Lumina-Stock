@@ -33,6 +33,7 @@
 24. [Recycle Bin](#24-recycle-bin)
 25. [Real-World Use Cases](#25-real-world-use-cases)
 26. [Using Lumina Without a Mouse (Keyboard & Full Screen)](#26-using-lumina-without-a-mouse-keyboard--full-screen)
+27. [Two or More Computers on the LAN](#27-two-or-more-computers-on-the-lan)
 
 ---
 
@@ -898,12 +899,42 @@ Keys can be changed in **Settings → Keyboard Shortcuts** (each counter PC keep
 | **Enter** | Open the picked row |
 | **PgDn / PgUp** | Next / previous page of the table |
 | **Esc** | Close the open window; in a search box, leave the box |
+| **Ctrl + Shift + 1 … 0** | Same as **F1 … F10** — for laptops where the F-keys need **Fn** (or do volume / brightness) |
+
+**Laptops and Fn:** many laptops need **Fn** held for F1–F12. Use **Ctrl + Shift + number** instead
+(Ctrl + Shift + 4 = F4 Save bill), turn on Fn Lock (often **Fn + Esc**), or give the job a Ctrl / Alt key in
+Settings → Keyboard Shortcuts.
+
+**Linux:** Chrome on Linux keeps **Alt + number** for its own tabs — use **Ctrl + Alt + number** for the
+side-menu pages there (or open Lumina as an app window, which has no tabs). Everything else is the same.
 
 **Sale screen:** ↑ ↓ move between bill lines even after a click somewhere else on the screen —
 they carry on from the selected line, in the same box (Rate, Qty or Disc) used last.
 
 **Tip — open it like a real desktop app:** in Chrome or Edge choose *Install Lumina Stock* (or
 *More tools → Create shortcut → Open as window*) so it opens in its own window from the desktop, then press **Alt + Enter**.
+
+---
+
+## 27. Two or More Computers on the LAN
+
+One computer — the **main computer** — runs Lumina Stock (the offline kit installs it there; it starts with the
+computer by itself). The other computers just open it in Chrome / Edge over the shop network, so every
+counter sees the same stock, bills and customers at once.
+
+1. Connect the computers to the same router / switch with LAN cables (or the same Wi-Fi).
+2. On the main computer open **Settings → Network (LAN)**. It shows the address to use, e.g.
+   `192.168.1.10:3000`, with a QR code for phones.
+3. On the other computer type that address in Chrome / Edge, sign in (one user per cashier is best),
+   give the computer a name on the same page (e.g. *Counter 2*), install it as an app window and press **Alt + Enter**.
+4. The Network page lists the computers using Lumina right now (name, IP, user, last seen).
+
+If the cable comes out or the main computer is off, a **red bar** shows at the top of every other computer
+at once ("Lost connection to the main computer"); it turns green when the connection is back.
+Bills cannot be saved while the bar is red.
+
+Tips: give the main computer a fixed IP in the router; on Windows set the network to *Private*
+(the installer opens the firewall port for private networks; on Linux it opens it in ufw / firewalld).
 
 ---
 

@@ -178,6 +178,7 @@ export function WholesaleDashboardClient({ data }: Props) {
       <div className="grid gap-3 sm:grid-cols-2">
         <Link
           href="/wholesale-orders/new"
+          data-kbd="new"
           className="flex items-center gap-3 rounded-xl border border-dashed border-blue-300 bg-blue-50/50 p-4 text-sm font-medium text-blue-700 hover:bg-blue-50 transition-colors dark:border-blue-800 dark:bg-blue-950/20 dark:text-blue-400"
         >
           <Package className="h-5 w-5 shrink-0" />

@@ -59,6 +59,11 @@ export function ShortcutHelp({
             </li>
           ))}
         </ul>
+        <p className="border-t border-zinc-100 px-5 py-1.5 text-center text-xs text-zinc-600 dark:border-zinc-800 dark:text-zinc-300">
+          {ur
+            ? "لیپ ٹاپ: Fn کے بغیر — Ctrl + Shift + 1 = F1، Ctrl + Shift + 2 = F2 … Ctrl + Shift + 0 = F10"
+            : "Laptop without Fn: Ctrl + Shift + 1 = F1, Ctrl + Shift + 2 = F2 … Ctrl + Shift + 0 = F10"}
+        </p>
         <p className="rounded-b-2xl border-t border-zinc-100 bg-amber-50 px-5 py-2 text-center text-xs font-medium text-amber-800 dark:border-zinc-800 dark:bg-amber-950/30 dark:text-amber-300">
           {ur ? "واپس جانے کے لیے کوئی بھی کی دبائیں" : "Press any key to return"}
         </p>

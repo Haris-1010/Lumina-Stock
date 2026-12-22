@@ -1,6 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import Link from "next/link";
-import { MessageCircle, ChevronRight, Globe, Keyboard } from "lucide-react";
+import { MessageCircle, ChevronRight, Globe, Keyboard, Network } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ApiKeyManager } from "@/components/settings/api-key-manager";
 import { BrandingSettings } from "@/components/settings/branding-settings";
@@ -356,6 +356,33 @@ export default async function SettingsPage({
                     {language === "ur"
                       ? "تمام شارٹ کٹ کیز اور ان کا کام دیکھیں، اور اپنی مرضی کی کیز لگائیں"
                       : "See every shortcut key and what it does, and change keys to suit you"}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-zinc-400 flex-shrink-0" />
+            </Link>
+          </CardContent>
+        </Card>
+
+        {/* LAN — other computers in the shop */}
+        <Card className="lg:col-span-2">
+          <CardContent className="p-0">
+            <Link
+              href="/settings/network"
+              className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors rounded-xl"
+            >
+              <div className="flex items-center gap-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/40">
+                  <Network className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div>
+                  <p className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">
+                    {language === "ur" ? "نیٹ ورک (LAN) — دوسرے کمپیوٹر" : "Network (LAN) — other computers"}
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {language === "ur"
+                      ? "دوسرے کمپیوٹر کو جوڑنے کا ایڈریس، QR کوڈ، اور کون سے کمپیوٹر ابھی جڑے ہیں"
+                      : "Address and QR code to connect another computer, and which computers are connected now"}
                   </p>
                 </div>
               </div>

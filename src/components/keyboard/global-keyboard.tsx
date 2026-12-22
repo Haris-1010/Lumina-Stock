@@ -16,6 +16,7 @@ import {
   Settings,
   Sun,
   KeyRound,
+  Network,
   type LucideIcon,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -97,6 +98,14 @@ function findSearchBox(): HTMLInputElement | null {
   return candidates[0] ?? document.querySelector<HTMLInputElement>('header input[name="q"]');
 }
 
+/** Pages without their own New button: Alt+N goes where new work of that kind starts. */
+const NEW_ROUTES: Record<string, string> = {
+  "/dashboard": "/cashier",
+  "/sales": "/cashier",
+  "/loans": "/cashier",
+  "/analytics": "/cashier",
+};
+
 const NEW_TEXT = /^\s*(\+\s*)?(new|add|create|record)\b|^\s*\+|نیا|نئی|شامل کریں/i;
 
 /** The page's main "New / Add" button. */
@@ -107,6 +116,24 @@ function findNewButton(): HTMLElement | null {
   return Array.from(root.querySelectorAll<HTMLElement>("button:not([disabled]), a[href]"))
     .filter((el) => isVisible(el) && !el.closest("table, [data-kbd-row], [role=dialog]"))
     .find((el) => NEW_TEXT.test((el.textContent ?? "").trim())) ?? null;
+}
+
+/**
+ * Laptops: the F-keys often need Fn held down (or do volume / brightness instead).
+ * Ctrl + Shift + 1 … 9, 0 work as F1 … F10 everywhere, so no page needs Fn.
+ * The physical number keys are used, so it works on any keyboard layout (Urdu too).
+ */
+export function functionKeyFromDigit(event: KeyboardEvent): string | null {
+  if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return null;
+  const match = /^Digit([0-9])$/.exec(event.code);
+  if (!match) return null;
+  const digit = Number(match[1]);
+  return `F${digit === 0 ? 10 : digit}`;
+}
+
+/** Linux browsers keep Alt + number for their tabs: Ctrl + Alt + number opens the menu pages there too. */
+function isLinux() {
+  return typeof navigator !== "undefined" && /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
 }
 
 type Command = {
@@ -191,6 +218,22 @@ export function GlobalKeyboard({
     document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
   }, [pathname]);
 
+  // Ctrl + Shift + number → F-key (laptops without Fn). Runs before every page's own keys.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const fKey = functionKeyFromDigit(event);
+      if (!fKey) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const target = document.activeElement ?? document.body;
+      const init: KeyboardEventInit = { key: fKey, code: fKey, bubbles: true, cancelable: true, composed: true, repeat: event.repeat };
+      target.dispatchEvent(new KeyboardEvent("keydown", init));
+      target.dispatchEvent(new KeyboardEvent("keyup", init));
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   // Full screen works everywhere, even while typing in a box
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -215,7 +258,7 @@ export function GlobalKeyboard({
       if (overlayOpen()) return;
 
       // Alt + 1 … 9, 0: pages of the side menu (physical number keys, so it works on any layout)
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && /^Digit[0-9]$/.test(event.code)) {
+      if (event.altKey && (!event.ctrlKey || isLinux()) && !event.metaKey && !event.shiftKey && /^Digit[0-9]$/.test(event.code)) {
         const digit = Number(event.code.slice(5));
         const item = pages[digit === 0 ? 9 : digit - 1];
         if (item) run(() => router.push(item.href));
@@ -230,7 +273,9 @@ export function GlobalKeyboard({
       }
       if (matchesCombo(event, bindings["app.new"])) {
         const button = findNewButton();
+        const route = NEW_ROUTES[pathname];
         if (button) run(() => button.click());
+        else if (route) run(() => router.push(route));
         return;
       }
       if (event.key === "F1" && !event.ctrlKey && !event.altKey && !event.shiftKey) { run(() => setHelpOpen(true)); return; }
@@ -318,6 +363,7 @@ export function GlobalKeyboard({
     }));
     list.push(
       { id: "page:/settings/shortcuts", label: ur ? "کی بورڈ شارٹ کٹس (کیز تبدیل کریں)" : "Keyboard shortcuts (change keys)", hint: ur ? "صفحہ" : "Page", icon: Keyboard, run: go("/settings/shortcuts") },
+      { id: "page:/settings/network", label: ur ? "نیٹ ورک (LAN) — دوسرے کمپیوٹر جوڑیں" : "Network (LAN) — connect other computers", hint: ur ? "صفحہ" : "Page", icon: Network, run: go("/settings/network") },
       { id: "page:/account/password", label: ur ? "پاس ورڈ تبدیل کریں" : "Change password", hint: ur ? "صفحہ" : "Page", icon: KeyRound, run: go("/account/password") },
       { id: "cmd:fullscreen", label: fullscreen ? (ur ? "فل اسکرین بند کریں" : "Leave full screen") : (ur ? "فل اسکرین" : "Full screen"), hint: ur ? "کام" : "Command", keys: bindings["app.fullscreen"], icon: fullscreen ? Minimize : Maximize, run: toggleFullscreen },
       { id: "cmd:expand", label: ur ? "سائیڈ مینو چھپائیں / دکھائیں" : "Hide / show side menu", hint: ur ? "کام" : "Command", keys: bindings["app.expand"], icon: PanelLeft, run: toggleExpand },

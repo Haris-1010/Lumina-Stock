@@ -521,6 +521,7 @@ export function PurchaseOrdersClient({
             </Button>
             <Button
               variant="outline"
+              data-kbd="new"
               onClick={openCreate}
               className="rounded-xl h-9 text-sm gap-1.5 border-zinc-200 dark:border-zinc-700"
             >

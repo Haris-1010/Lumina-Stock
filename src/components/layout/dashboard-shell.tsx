@@ -11,6 +11,7 @@ import { AccentApplier } from "@/components/providers/accent-provider";
 import { cn } from "@/lib/utils";
 import { isExpandablePath, useAppExpanded, useFocusMode } from "@/lib/focus-mode";
 import { GlobalKeyboard } from "@/components/keyboard/global-keyboard";
+import { LanHeartbeat } from "@/components/network/lan-heartbeat";
 import type { PagePermissionMap } from "@/lib/permission-definitions";
 import type { AppNotification } from "@/lib/actions/notifications";
 
@@ -103,6 +104,7 @@ export function DashboardShell({
 
       {/* ── Main content ──────────────────────────────────────────────────── */}
       <div className="flex flex-1 min-w-0 flex-col overflow-hidden">
+        <LanHeartbeat />
         {pathname !== "/cashier" && !expanded && (
           <div className="flex-shrink-0">
             <Header
