@@ -2672,53 +2672,57 @@ export function CashierClient({
             </div>
           )}
 
-          {/* ── Totals ── */}
+          {/* ── Totals, with Paid now and the remaining (loan) on the same line ── */}
           <div className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-amber-100 px-3 py-1.5 font-bold text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
             <span>GROSS= <span className="text-zinc-900 dark:text-zinc-100">{formatMoney(grossTotal)}</span></span>
             <span>DISC= <span className="text-zinc-900 dark:text-zinc-100">{formatMoney(totalDiscount)}</span></span>
             <span>{language === "ur" ? "آئٹم" : "ITEMS"}= <span className="text-zinc-900 dark:text-zinc-100">{cart.length}</span></span>
+            {cart.length > 0 && (
+              <>
+                <label className="flex items-center gap-2">
+                  <span>{language === "ur" ? "ابھی ادا کیے:" : "Paid now:"}</span>
+                  <Input
+                    ref={paidNowRef}
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="decimal"
+                    value={paidNowInput}
+                    onChange={(event) => setPaidNowInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                        event.preventDefault();
+                        setPaidNowInput(String(stepWholeRupee(paidNowInput === "" ? subtotal : paidNowInput, event.key)));
+                      }
+                    }}
+                    onFocus={(event) => event.currentTarget.select()}
+                    placeholder={language === "ur" ? `پوری رقم (${subtotal})` : `Full (${subtotal})`}
+                    className={cn(DOS_INPUT, "w-36 text-right font-normal text-zinc-900 dark:text-zinc-100", paidNowInvalid && "border border-rose-400")}
+                    aria-invalid={paidNowInvalid}
+                  />
+                </label>
+                <span>
+                  {language === "ur" ? "بقایا (ادھار):" : "Remaining (loan):"}{" "}
+                  <span className={loanAmount > 0 ? "text-rose-600 dark:text-rose-400" : "text-zinc-500 dark:text-zinc-400"}>{formatMoney(loanAmount)}</span>
+                </span>
+              </>
+            )}
             <span className="text-base">NET= <span className="text-zinc-900 dark:text-zinc-100">{formatMoney(subtotal)}</span></span>
           </div>
 
-          {/* ── Paid now / loan ── */}
-          {cart.length > 0 && (
+          {/* ── Loan: due date, or a customer is needed — only while something is left on loan ── */}
+          {cart.length > 0 && loanAmount > 0 && (
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-3 py-1">
-              <label className="flex items-center gap-2">
-                <span>{language === "ur" ? "ابھی ادا کیے:" : "Paid now:"}</span>
-                <Input
-                  ref={paidNowRef}
-                  type="number"
-                  min="0"
-                  step="1"
-                  inputMode="decimal"
-                  value={paidNowInput}
-                  onChange={(event) => setPaidNowInput(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-                      event.preventDefault();
-                      setPaidNowInput(String(stepWholeRupee(paidNowInput === "" ? subtotal : paidNowInput, event.key)));
-                    }
-                  }}
-                  onFocus={(event) => event.currentTarget.select()}
-                  placeholder={language === "ur" ? `پوری رقم (${subtotal})` : `Full (${subtotal})`}
-                  className={cn(DOS_INPUT, "w-36 text-right ", paidNowInvalid && "border border-rose-400")}
-                  aria-invalid={paidNowInvalid}
-                />
-              </label>
-              <span>
-                {language === "ur" ? "بقایا (ادھار):" : "Remaining (loan):"}{" "}
-                <span className={cn("font-bold", loanAmount > 0 ? "text-rose-600 dark:text-rose-400" : "text-zinc-500")}>{formatMoney(loanAmount)}</span>
-              </span>
-              {loanAmount > 0 && selectedCustomer ? (
+              {selectedCustomer ? (
                 <label className="flex items-center gap-2">
                   <span>{language === "ur" ? "آخری تاریخ:" : "Due date:"}</span>
                   <Input type="date" value={effectiveDueDate} min={toDateInputValue(new Date())} onChange={(event) => setDueDateInput(event.target.value)} className={cn(DOS_INPUT, "w-40")} />
                 </label>
-              ) : loanAmount > 0 ? (
+              ) : (
                 <span className="rounded bg-amber-100 px-1.5 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
                   {language === "ur" ? "ادھار کے لیے کسٹمر منتخب کریں۔" : "Select a customer to give the remaining amount on loan."}
                 </span>
-              ) : null}
+              )}
             </div>
           )}
 
