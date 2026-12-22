@@ -9,7 +9,8 @@ import { OfflineBanner } from "@/components/layout/offline-banner";
 import { LicenseExpiryBanner } from "@/components/layout/license-expiry-banner";
 import { AccentApplier } from "@/components/providers/accent-provider";
 import { cn } from "@/lib/utils";
-import { isExpandablePath, useFocusMode } from "@/lib/focus-mode";
+import { isExpandablePath, useAppExpanded, useFocusMode } from "@/lib/focus-mode";
+import { GlobalKeyboard } from "@/components/keyboard/global-keyboard";
 import type { PagePermissionMap } from "@/lib/permission-definitions";
 import type { AppNotification } from "@/lib/actions/notifications";
 
@@ -45,7 +46,9 @@ export function DashboardShell({
   const pathname = usePathname();
   // Sales / Purchase "expand screen" (F7): hide the side menu and the top bar
   const [focusMode] = useFocusMode();
-  const expanded = focusMode && isExpandablePath(pathname);
+  // Every other page: Ctrl+B gives the same "more room"
+  const [appExpanded] = useAppExpanded();
+  const expanded = isExpandablePath(pathname) ? focusMode : appExpanded;
 
   const [previousPathname, setPreviousPathname] = useState(pathname);
   if (previousPathname !== pathname) {
@@ -114,8 +117,9 @@ export function DashboardShell({
           </div>
         )}
         <main
+          tabIndex={-1}
           className={cn(
-            "flex-1 overflow-y-auto bg-zinc-50 text-zinc-900 dark:bg-zinc-900/50 dark:text-zinc-100",
+            "flex-1 overflow-y-auto outline-none bg-zinc-50 text-zinc-900 dark:bg-zinc-900/50 dark:text-zinc-100",
             pathname === "/cashier" || expanded
               ? "p-3 sm:p-4 pb-20 md:pb-4"
               : "p-4 pb-24 sm:p-6 md:pb-6"
@@ -123,6 +127,7 @@ export function DashboardShell({
         >
           {children}
         </main>
+        <GlobalKeyboard pagePermissions={pagePermissions} showEnterprise={showEnterprise} />
       </div>
 
       {/* Native-app style bottom navigation — mobile only */}

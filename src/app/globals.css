@@ -191,3 +191,31 @@ html, body {
   background-color: #64748b;
 }
 
+
+/* ── Keyboard use (no mouse) ─────────────────────────────────────────────
+   The row picked with ↑ ↓ and the box / button that has the keyboard must be easy to see. */
+main tbody tr:focus,
+main [data-kbd-row]:focus {
+  outline: none;
+  background-color: rgb(var(--accent-100) / 0.9);
+  box-shadow: inset 4px 0 0 rgb(var(--accent-600));
+}
+.dark main tbody tr:focus,
+.dark main [data-kbd-row]:focus {
+  background-color: rgb(var(--accent-900) / 0.55);
+  box-shadow: inset 4px 0 0 rgb(var(--accent-400));
+}
+main tbody tr:focus-within:not(:focus) {
+  background-color: rgb(var(--accent-50));
+}
+.dark main tbody tr:focus-within:not(:focus) {
+  background-color: rgb(var(--accent-900) / 0.3);
+}
+[data-app-sidebar] a:focus-visible,
+main button:focus-visible,
+main a:focus-visible,
+[role="dialog"] button:focus-visible,
+[role="dialog"] a:focus-visible {
+  outline: 2px solid rgb(var(--accent-500));
+  outline-offset: 2px;
+}

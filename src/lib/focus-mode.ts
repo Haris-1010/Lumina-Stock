@@ -46,3 +46,44 @@ export function useFocusMode(): [boolean, () => void] {
 export function isExpandablePath(pathname: string) {
   return pathname === "/cashier" || pathname === "/purchase-orders";
 }
+
+/**
+ * The same "more room" for every other page (Ctrl+B): hides the side menu and the top bar.
+ * Kept apart from the Sales / Purchase setting, because the sale screen always opens expanded.
+ */
+const APP_KEY = "lumina.app-expand.v1";
+
+function readApp(): boolean {
+  try {
+    return window.localStorage.getItem(APP_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function subscribeApp(onChange: () => void) {
+  const onStorage = (event: StorageEvent) => { if (event.key === APP_KEY) onChange(); };
+  window.addEventListener(CHANGE_EVENT, onChange);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(CHANGE_EVENT, onChange);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export function setAppExpanded(on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(APP_KEY, "1");
+    else window.localStorage.removeItem(APP_KEY);
+  } catch {
+    // storage blocked
+  }
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+/** [expanded, toggle] for pages other than Sales / Purchase */
+export function useAppExpanded(): [boolean, () => void] {
+  const on = useSyncExternalStore(subscribeApp, readApp, () => false);
+  const toggle = useCallback(() => setAppExpanded(!readApp()), []);
+  return [on, toggle];
+}

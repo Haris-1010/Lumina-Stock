@@ -194,6 +194,15 @@ function formatDateTimeStable(value: string) {
 }
 
 /** Arrow keys on money fields move to the next whole rupee and drop paisa (629.88 ↑ → 630, ↓ → 629). */
+/** True when the key goes into a box the user types in (so ↑ ↓ belong to that box). */
+function isTypingTarget(element: Element | null) {
+  if (!element || element === document.body) return false;
+  if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return true;
+  if (element instanceof HTMLInputElement) return !["button", "submit", "checkbox", "radio", "reset"].includes(element.type);
+  if ((element as HTMLElement).isContentEditable) return true;
+  return Boolean(element.closest('[role="listbox"], [role="combobox"], [role="menu"], [role="slider"], [role="spinbutton"]'));
+}
+
 function stepWholeRupee(value: string | number, key: "ArrowUp" | "ArrowDown") {
   const current = Number.parseFloat(String(value)) || 0;
   return Math.max(0, key === "ArrowUp" ? Math.floor(current) + 1 : Math.ceil(current) - 1);
@@ -363,6 +372,10 @@ export function CashierClient({
   const discountRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const checkoutLock = useRef(false);
   const paidNowRef = useRef<HTMLInputElement>(null);
+  // Box of a bill line the cashier used last (rate / qty / disc). ↑ ↓ pressed after a click
+  // somewhere else on the screen go on from this box, so the lines still move without the mouse.
+  const lastLineFieldRef = useRef<"price" | "qty" | "disc">("price");
+  const lineNavRef = useRef<(direction: -1 | 1) => void>(() => {});
   // Latest versions of the keyboard actions, so the key listener never uses stale cart data
   const keyActionsRef = useRef<{ checkout: () => void; hold: () => void; removeLine: () => void; changeRate: () => void; purchase: () => void; tab: () => void; newProduct: () => void }>({
     tab: () => {},
@@ -401,6 +414,13 @@ export function CashierClient({
     const onBlur = () => { tabHeld = false; };
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || document.querySelector('[role="dialog"]')) return;
+      // ↑ / ↓ after a click outside the bill boxes (cursor left the lines): still move the lines
+      if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.defaultPrevented
+        && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !isTypingTarget(document.activeElement)) {
+        event.preventDefault();
+        lineNavRef.current(event.key === "ArrowUp" ? -1 : 1);
+        return;
+      }
       // Tab always opens the product list (it no longer moves between boxes in the cart)
       if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
         event.preventDefault();
@@ -521,6 +541,30 @@ export function CashierClient({
   }
 
   /** ↑ / ↓ in a bill line: same box on the line above / below. Below the last line is the new empty line. */
+  function lineFieldRefs() {
+    const field = lastLineFieldRef.current;
+    return field === "qty" ? quantityRefs : field === "disc" ? discountRefs : priceRefs;
+  }
+
+  /** ↑ / ↓ pressed while the cursor is not in a bill box: go on from the line that is selected. */
+  function navigateLines(direction: -1 | 1) {
+    if (cart.length === 0) {
+      if (direction === 1) focusField(searchRef.current);
+      return;
+    }
+    const current = cart.find((line) => line.productId === activeLineId);
+    if (!current) {
+      // Nothing selected (cursor was on the new line): ↑ goes to the last line, ↓ to the new line
+      if (direction === 1) { focusField(searchRef.current); return; }
+      const last = cart[cart.length - 1];
+      setActiveLineId(last.productId);
+      focusField(lineFieldRefs().current[last.productId]);
+      lineFieldRefs().current[last.productId]?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    moveToLine(current.productId, direction, lineFieldRefs());
+  }
+
   function moveToLine(productId: string, direction: -1 | 1, refs: React.RefObject<Record<string, HTMLInputElement | null>>) {
     const index = cart.findIndex((line) => line.productId === productId);
     const target = cart[index + direction];
@@ -1746,6 +1790,7 @@ export function CashierClient({
     highlightedHeldRef.current = highlightedHeld;
     heldBillsRef.current = heldBills;
     recallHeldBillRef.current = recallHeldBill;
+    lineNavRef.current = navigateLines;
     keyActionsRef.current = {
       // F4: save & print — first asks store name on top, Thermal or A4
       checkout: () => {
@@ -2313,6 +2358,11 @@ export function CashierClient({
                         key={line.productId}
                         onFocusCapture={() => setActiveLineId(line.productId)}
                         onPointerDown={() => setActiveLineId(line.productId)}
+                        onClick={(event) => {
+                          // A click on the line's name or amount: put the cursor in its box, so ↑ ↓ work at once
+                          if ((event.target as HTMLElement).closest("input, button")) return;
+                          focusField(lineFieldRefs().current[line.productId]);
+                        }}
                         style={{ gridTemplateColumns: cartGridColumns }}
                         className={cn(
                           LINE_GRID, "py-0.5",
@@ -2348,7 +2398,7 @@ export function CashierClient({
                           min="0"
                           step="1"
                           ref={el => { priceRefs.current[line.productId] = el; }}
-                          onFocus={event => event.currentTarget.select()}
+                          onFocus={event => { lastLineFieldRef.current = "price"; event.currentTarget.select(); }}
                           onKeyDown={event => {
                             if (event.ctrlKey || event.metaKey) return;
                             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -2381,7 +2431,7 @@ export function CashierClient({
                         <Input
                           type="text"
                           ref={el => { quantityRefs.current[line.productId] = el; }}
-                          onFocus={event => event.currentTarget.select()}
+                          onFocus={event => { lastLineFieldRef.current = "qty"; event.currentTarget.select(); }}
                           inputMode={line.saleUnit === "KG" ? "decimal" : "numeric"}
                           value={getQuantityInputValue(line)}
                           onChange={(event) => updateQuantityDraft(line.productId, event.target.value)}
@@ -2408,7 +2458,7 @@ export function CashierClient({
                           max="100"
                           step="1"
                           ref={el => { discountRefs.current[line.productId] = el; }}
-                          onFocus={event => event.currentTarget.select()}
+                          onFocus={event => { lastLineFieldRef.current = "disc"; event.currentTarget.select(); }}
                           onKeyDown={(event) => {
                             if (event.ctrlKey || event.metaKey) return;
                             if (event.key === "ArrowUp" || event.key === "ArrowDown") {

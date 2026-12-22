@@ -76,6 +76,8 @@ export function TablePagination({
           type="button"
           variant="outline"
           size="sm"
+          data-kbd="prev-page"
+          title="PgUp"
           onClick={() => onPageChange(Math.max(1, page - 1))}
           disabled={page <= 1}
         >
@@ -86,6 +88,8 @@ export function TablePagination({
           type="button"
           variant="outline"
           size="sm"
+          data-kbd="next-page"
+          title="PgDn"
           onClick={() => onPageChange(Math.min(totalPages, page + 1))}
           disabled={page >= totalPages}
         >

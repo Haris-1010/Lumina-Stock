@@ -2,7 +2,9 @@
 
 import { FormEvent, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Search, Moon, Sun, Menu } from "lucide-react";
+import { Search, Moon, Sun, Menu, Maximize, Minimize } from "lucide-react";
+import { useFullscreen } from "@/lib/fullscreen";
+import { formatCombo, useShortcutBindings } from "@/lib/shortcuts";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/components/providers/i18n-provider";
@@ -27,6 +29,8 @@ export function Header({
 }) {
   const { t, language } = useI18n();
   const { theme, toggleTheme } = useTheme();
+  const [fullscreen, toggleFullscreen] = useFullscreen();
+  const shortcuts = useShortcutBindings();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -78,6 +82,7 @@ export function Header({
           <Input
             name="q"
             placeholder={t("header.searchPlaceholder")}
+            onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.blur(); }}
             className="pl-9 pr-11"
             defaultValue={searchDefaultValue}
             key={`${pathname}-${searchDefaultValue}`}
@@ -110,6 +115,19 @@ export function Header({
       {/* ── Right: actions ─────────────────────────────────────────────── */}
       <div className="flex flex-shrink-0 items-center gap-1.5 sm:gap-2">
         <LanguageSwitcher />
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={toggleFullscreen}
+          title={`${fullscreen ? (language === "ur" ? "فل اسکرین بند کریں" : "Leave full screen") : (language === "ur" ? "فل اسکرین" : "Full screen")} (${formatCombo(shortcuts["app.fullscreen"])})`}
+          aria-label={fullscreen ? (language === "ur" ? "فل اسکرین بند کریں" : "Leave full screen") : (language === "ur" ? "فل اسکرین" : "Full screen")}
+          aria-keyshortcuts={shortcuts["app.fullscreen"]}
+          className="hidden h-8 w-8 border border-zinc-200 sm:inline-flex dark:border-zinc-700"
+        >
+          {fullscreen ? <Minimize className="h-4 w-4 text-zinc-600 dark:text-zinc-300" /> : <Maximize className="h-4 w-4 text-zinc-600 dark:text-zinc-300" />}
+        </Button>
 
         <Button
           type="button"

@@ -26,7 +26,7 @@ import type { PagePermissionKey, PagePermissionMap } from "@/lib/permission-defi
 import type { TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-type NavigationItem = {
+export type NavigationItem = {
   key: TranslationKey;
   label?: string;
   href: string;
@@ -35,7 +35,7 @@ type NavigationItem = {
   permissionKey?: PagePermissionKey | PagePermissionKey[];
 };
 
-const navigation: NavigationItem[] = [
+export const navigation: NavigationItem[] = [
   { key: "nav.dashboard", href: "/dashboard", icon: LayoutDashboard },
   { key: "nav.inventory", href: "/inventory", icon: Package, permissionKey: "inventory" },
   { key: "nav.sales", href: "/cashier", icon: ShoppingCart, permissionKey: "cashier" },
@@ -51,6 +51,51 @@ const navigation: NavigationItem[] = [
   { key: "nav.expenses", href: "/expenses", icon: Banknote, permissionKey: ["accounts", "labour"] },
   { key: "nav.profitLoss", href: "/profit-loss", icon: TrendingUp, permissionKey: "accounts" },
 ];
+
+const platformNavigation = [
+  { key: "nav.tenantControl", href: "/platform/tenants", icon: Building2 },
+  { key: "nav.enterpriseAudit", href: "/platform/audit", icon: ScrollText },
+  { key: "nav.tenantControl", label: "Database", href: "/platform/database", icon: Database },
+] satisfies NavigationItem[];
+
+/** Side menu pages this user may open, in menu order (Alt+1 is the first). */
+export function visibleNavigation(pagePermissions?: PagePermissionMap, showEnterprise?: boolean): NavigationItem[] {
+  const items = navigation.filter((item) => {
+    const keys = item.permissionKey ? ([] as PagePermissionKey[]).concat(item.permissionKey) : [];
+    return !(keys.length > 0 && pagePermissions && !keys.some((key) => pagePermissions[key]));
+  });
+  const tenants = pagePermissions ? pagePermissions.platformTenants : Boolean(showEnterprise);
+  const audit = pagePermissions ? pagePermissions.platformAudit : Boolean(showEnterprise);
+  return [
+    ...items,
+    ...platformNavigation.filter((item) => (item.href === "/platform/audit" ? audit : tenants)),
+  ];
+}
+
+/** "Alt+1" … "Alt+9", "Alt+0" for the first ten menu pages. */
+export function navigationHotkey(index: number): string | null {
+  if (index > 9) return null;
+  return `Alt+${(index + 1) % 10}`;
+}
+
+/** ↑ ↓ Home End inside the side menu; Esc goes back to the page. */
+function onNavKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+  const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>("a[href]"));
+  const index = links.indexOf(document.activeElement as HTMLAnchorElement);
+  let next = -1;
+  if (event.key === "ArrowDown") next = index < 0 ? 0 : Math.min(links.length - 1, index + 1);
+  else if (event.key === "ArrowUp") next = index < 0 ? 0 : Math.max(0, index - 1);
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = links.length - 1;
+  else if (event.key === "Escape") {
+    event.preventDefault();
+    (document.querySelector<HTMLElement>("main") ?? document.body).focus();
+    return;
+  }
+  if (next < 0) return;
+  event.preventDefault();
+  links[next]?.focus();
+}
 
 export function Sidebar({
   showEnterprise,
@@ -103,21 +148,30 @@ export function Sidebar({
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto space-y-0.5 px-2 py-3 custom-scrollbar">
-        {navigation.map((item) => {
-          const keys = item.permissionKey ? ([] as PagePermissionKey[]).concat(item.permissionKey) : [];
-          if (keys.length > 0 && pagePermissions && !keys.some((key) => pagePermissions[key])) {
-            return null;
-          }
+      <nav
+        data-app-sidebar
+        aria-label={language === "ur" ? "مینو" : "Menu"}
+        onKeyDown={onNavKeyDown}
+        className="flex-1 overflow-y-auto space-y-0.5 px-2 py-3 custom-scrollbar"
+      >
+        {visibleNavigation(pagePermissions, showEnterprise).filter((item) => !item.href.startsWith("/platform/")).map((item, index) => {
+          const hotkey = navigationHotkey(index);
           return (
             <Link
               key={item.key}
               href={item.href}
               onClick={() => handleNav()}
               className={navLinkClass(item.href)}
+              aria-keyshortcuts={hotkey ?? undefined}
+              title={hotkey ? hotkey.replace("+", " + ") : undefined}
             >
               <item.icon className={iconClass(item.href)} />
-              {language === "ur" ? t(item.key) : (item.label ?? t(item.key))}
+              <span className="min-w-0 flex-1 truncate">{language === "ur" ? t(item.key) : (item.label ?? t(item.key))}</span>
+              {hotkey && (
+                <kbd className="hidden shrink-0 rounded border border-zinc-200 px-1 font-mono text-[9px] leading-4 text-zinc-400 md:inline dark:border-zinc-700 dark:text-zinc-500">
+                  {hotkey.slice(4)}
+                </kbd>
+              )}
             </Link>
           );
         })}

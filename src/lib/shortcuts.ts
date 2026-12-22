@@ -8,6 +8,12 @@ import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "r
  */
 
 export type ShortcutId =
+  | "app.palette"
+  | "app.fullscreen"
+  | "app.sidebar"
+  | "app.search"
+  | "app.new"
+  | "app.expand"
   | "cashier.help"
   | "cashier.checkout"
   | "cashier.holdBill"
@@ -47,9 +53,16 @@ export interface FixedShortcut {
 
 export const SALE_PAGE = { en: "Create Sale", ur: "سیل بنائیں" };
 export const PURCHASE_PAGE = { en: "Purchase (PO)", ur: "خریداری (PO)" };
-const EVERYWHERE = { en: "Everywhere", ur: "ہر جگہ" };
+export const EVERYWHERE = { en: "Everywhere", ur: "ہر جگہ" };
 
 export const EDITABLE_SHORTCUTS: ShortcutDefinition[] = [
+  { id: "app.palette", page: EVERYWHERE, label: { en: "Go to any page / command (type to find)", ur: "کسی بھی صفحے / کام پر جائیں (لکھ کر تلاش کریں)" }, defaultCombo: "Ctrl+K" },
+  { id: "app.fullscreen", page: EVERYWHERE, label: { en: "Full screen on / off (like a desktop program)", ur: "فل اسکرین آن / آف (ڈیسک ٹاپ پروگرام کی طرح)" }, defaultCombo: "Alt+Enter" },
+  { id: "app.sidebar", page: EVERYWHERE, label: { en: "Go to the side menu (↑ ↓ then Enter)", ur: "سائیڈ مینو پر جائیں (↑ ↓ پھر Enter)" }, defaultCombo: "Alt+M" },
+  { id: "app.search", page: EVERYWHERE, label: { en: "Go to the search box of this page", ur: "اس صفحے کے سرچ باکس پر جائیں" }, defaultCombo: "Ctrl+F" },
+  { id: "app.new", page: EVERYWHERE, label: { en: "New / Add on this page (new product, customer, expense …)", ur: "اس صفحے پر نیا / شامل کریں (نئی پروڈکٹ، کسٹمر، خرچہ …)" }, defaultCombo: "Alt+N" },
+  { id: "app.expand", page: EVERYWHERE, label: { en: "Hide / show the side menu and top bar (more room)", ur: "سائیڈ مینو اور اوپر والی پٹی چھپائیں / دکھائیں" }, defaultCombo: "Ctrl+B" },
+
   { id: "cashier.help", page: SALE_PAGE, label: { en: "Show all keys (this list)", ur: "تمام کیز دکھائیں" }, defaultCombo: "F1" },
   { id: "cashier.holdBill", page: SALE_PAGE, label: { en: "Save bill in memory (hold)", ur: "بل میموری میں محفوظ کریں (ہولڈ)" }, defaultCombo: "F2" },
   { id: "cashier.heldBills", page: SALE_PAGE, label: { en: "Recall bill from memory (held bills)", ur: "میموری سے بل واپس لائیں (ہولڈ بلز)" }, defaultCombo: "F3" },
@@ -86,7 +99,15 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
   { page: PURCHASE_PAGE, keys: "↑ / ↓", label: { en: "Move through product / supplier list · in the bill: line above / below", ur: "پروڈکٹ / سپلائر لسٹ میں اوپر نیچے · بل میں: اوپر / نیچے والی لائن" } },
   { page: PURCHASE_PAGE, keys: "Enter", label: { en: "Add the highlighted product · in a line: Cost → Qty → new line", ur: "منتخب پروڈکٹ شامل کریں · لائن میں: لاگت ← مقدار ← نئی لائن" } },
   { page: PURCHASE_PAGE, keys: "Esc", label: { en: "Close the list / leave the purchase screen", ur: "لسٹ بند کریں / خریداری اسکرین سے باہر" } },
-  { page: EVERYWHERE, keys: "Esc", label: { en: "Close the open window / help panel", ur: "کھلی ونڈو / مدد بند کریں" } },
+  { page: EVERYWHERE, keys: "F1", label: { en: "List of keys for this page", ur: "اس صفحے کی کیز کی لسٹ" } },
+  { page: EVERYWHERE, keys: "Alt + 1 … 9, 0", label: { en: "Open the page at that number in the side menu", ur: "سائیڈ مینو میں اس نمبر والا صفحہ کھولیں" } },
+  { page: EVERYWHERE, keys: "↑ / ↓", label: { en: "In a list / table: row above / below", ur: "لسٹ / ٹیبل میں: اوپر / نیچے والی لائن" } },
+  { page: EVERYWHERE, keys: "← / →", label: { en: "In a table row: move between its buttons", ur: "ٹیبل لائن میں: اس کے بٹنوں میں آگے پیچھے" } },
+  { page: EVERYWHERE, keys: "Enter", label: { en: "Open the selected row / press the selected button", ur: "منتخب لائن کھولیں / منتخب بٹن دبائیں" } },
+  { page: EVERYWHERE, keys: "Home / End", label: { en: "In a table: first / last row", ur: "ٹیبل میں: پہلی / آخری لائن" } },
+  { page: EVERYWHERE, keys: "PgDn / PgUp", label: { en: "Next / previous page of the table", ur: "ٹیبل کا اگلا / پچھلا صفحہ" } },
+  { page: EVERYWHERE, keys: "Tab / Shift + Tab", label: { en: "Next / previous box or button", ur: "اگلا / پچھلا باکس یا بٹن" } },
+  { page: EVERYWHERE, keys: "Esc", label: { en: "Close the open window / help panel · leave the search box", ur: "کھلی ونڈو / مدد بند کریں · سرچ باکس سے باہر" } },
 ];
 
 /** Every key for one page, in the order shown on the F1 help screen. */
@@ -132,13 +153,16 @@ export function matchesCombo(event: KeyboardEvent, combo: string): boolean {
 
 /** Why a combo cannot be used, or null if it is fine. */
 export function validateCombo(combo: string, id: ShortcutId, bindings: Record<ShortcutId, string>): string | null {
+  if (/^Alt\+[0-9]$/.test(combo)) return "Alt + number keys open the pages of the side menu.";
   if (RESERVED.has(combo)) return "This key is used by the browser.";
   const isFunctionKey = /^F([1-9]|1[0-2])$/.test(combo.split("+").pop() ?? "");
   const hasModifier = /^(Ctrl|Alt)\+/.test(combo);
   if (!isFunctionKey && !hasModifier) return "Use an F-key (F1–F12) or hold Ctrl / Alt with a key, so normal typing still works.";
   // The same key may do different jobs on different pages (F4 saves a sale and a purchase)
+  // Keys for "Everywhere" must not clash with any page; page keys must not clash with "Everywhere"
   const page = EDITABLE_SHORTCUTS.find((s) => s.id === id)?.page.en;
-  const clash = EDITABLE_SHORTCUTS.find((s) => s.id !== id && s.page.en === page && bindings[s.id] === combo);
+  const clash = EDITABLE_SHORTCUTS.find((s) => s.id !== id && bindings[s.id] === combo
+    && (s.page.en === page || s.page.en === EVERYWHERE.en || page === EVERYWHERE.en));
   if (clash) return `Already used for "${clash.label.en}".`;
   return null;
 }

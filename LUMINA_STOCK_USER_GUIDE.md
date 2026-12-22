@@ -32,6 +32,7 @@
 23. [Settings](#23-settings)
 24. [Recycle Bin](#24-recycle-bin)
 25. [Real-World Use Cases](#25-real-world-use-cases)
+26. [Using Lumina Without a Mouse (Keyboard & Full Screen)](#26-using-lumina-without-a-mouse-keyboard--full-screen)
 
 ---
 
@@ -874,6 +875,35 @@ A **safety net** for deleted records — products, sales, customers, and supplie
 | Ask any business question | AI Assistant |
 | Restore a deleted item | Recycle Bin |
 | Add a team member | Settings → Team |
+
+---
+
+## 26. Using Lumina Without a Mouse (Keyboard & Full Screen)
+
+The whole app works like a desktop program: every page can be used with the keyboard only.
+A thin bar at the bottom of each page shows the main keys. Press **F1** on any page for its full list.
+Keys can be changed in **Settings → Keyboard Shortcuts** (each counter PC keeps its own keys).
+
+| Key | What it does |
+|-----|--------------|
+| **Alt + Enter** | Full screen on / off (tabs and address bar go away). Stays on after a reload: the first key press turns it back on |
+| **Ctrl + K** | "Go to" list — type part of a page or command (Sales, Customers, Dark mode, Urdu, Sign out …), ↑ ↓, Enter |
+| **Alt + 1 … 9, 0** | Open the page with that number in the side menu (the number is shown next to each menu item) |
+| **Alt + M** | Go to the side menu, then ↑ ↓ and Enter; Esc goes back to the page |
+| **Ctrl + B** | Hide / show the side menu and the top bar (more room) |
+| **Ctrl + F** | Go to the search box of the page |
+| **Alt + N** | The page's New / Add button (new product, customer, expense …) |
+| **↑ / ↓, Home / End** | Pick a row in the page's table |
+| **← / →** | Move between the buttons of the picked row (Edit, Stock, Pay …); Enter presses it |
+| **Enter** | Open the picked row |
+| **PgDn / PgUp** | Next / previous page of the table |
+| **Esc** | Close the open window; in a search box, leave the box |
+
+**Sale screen:** ↑ ↓ move between bill lines even after a click somewhere else on the screen —
+they carry on from the selected line, in the same box (Rate, Qty or Disc) used last.
+
+**Tip — open it like a real desktop app:** in Chrome or Edge choose *Install Lumina Stock* (or
+*More tools → Create shortcut → Open as window*) so it opens in its own window from the desktop, then press **Alt + Enter**.
 
 ---
 
