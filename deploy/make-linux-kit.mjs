@@ -101,6 +101,9 @@ step("2/6 Building the website (a few minutes)");
 const kitSchema = path.join(repo, "prisma", "schema.linux-kit.prisma");
 const standalone = path.join(repo, ".next", "standalone");
 rmSync(standalone, { recursive: true, force: true });
+// Route types left by "npm run dev" (.next/dev) or an older build (.next/types) still list
+// pages removed since, and the build's type check fails on them. The build makes them again.
+for (const stale of ["dev", "types"]) rmSync(path.join(repo, ".next", stale), { recursive: true, force: true });
 writeFileSync(kitSchema, linuxSchema());
 try {
   // Prisma client with the Linux engines, then the build (not "npm run build": it would

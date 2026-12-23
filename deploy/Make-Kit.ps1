@@ -98,6 +98,15 @@ if ($needNpm) { Invoke-Native $npm @('ci', '--no-audit', '--no-fund') } else { W
 Step '2/6 Building the website (a few minutes)'
 $standalone = Join-Path $repo '.next\standalone'
 if (Test-Path $standalone) { Remove-Item $standalone -Recurse -Force }
+# Route types left by "npm run dev" (.next\dev) or an older build (.next\types) still list
+# pages that were removed since, and the type check of the build fails on them. The build
+# makes them again; only the build cache stays.
+foreach ($stale in '.next\dev', '.next\types') {
+    $p = Join-Path $repo $stale
+    if (-not (Test-Path $p)) { continue }
+    try { Remove-Item $p -Recurse -Force -ErrorAction Stop }
+    catch { throw "Could not delete $p. Stop 'npm run dev' (and close VS Code) and run Make-Kit again." }
+}
 # Process-only variables: the shop build is self-contained and never sees the cloud URLs.
 # NEXT_PUBLIC_* values are fixed into the build here.
 $buildEnv = @{
