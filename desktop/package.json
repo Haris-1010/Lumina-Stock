@@ -1,0 +1,45 @@
+{
+  "name": "lumina-stock-desktop",
+  "productName": "Lumina Stock",
+  "version": "1.0.0",
+  "description": "Lumina Stock desktop app for Windows",
+  "author": "Lumina Stock",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "icons": "node build/make-icons.mjs",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:dir": "electron-builder --dir"
+  },
+  "build": {
+    "appId": "pk.lumina.stock.desktop",
+    "productName": "Lumina Stock",
+    "copyright": "Lumina Stock",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "launcher/**", "build/icon.png", "package.json"],
+    "asar": true,
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png",
+      "executableName": "LuminaStock"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Lumina Stock",
+      "uninstallDisplayName": "Lumina Stock",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Lumina-Stock-Desktop-Setup-${version}.${ext}"
+    },
+    "linux": { "target": ["dir"], "icon": "build/icon.png", "category": "Office" }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

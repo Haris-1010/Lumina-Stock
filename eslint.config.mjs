@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Desktop app (Electron, plain CommonJS) has its own package.json.
+    "desktop/**",
   ]),
 ]);
 

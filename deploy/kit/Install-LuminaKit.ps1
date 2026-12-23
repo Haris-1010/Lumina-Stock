@@ -11,6 +11,7 @@
     4. installs Node.js (from installers\), the website and the database tables,
     5. creates the store and the owner account,
     6. runs the website at Windows startup (scheduled task "Lumina Stock"), opens the firewall port,
+       and installs the Lumina Stock desktop app (if the kit has desktop\),
     7. schedules a nightly backup (C:\LuminaStockData\Backups),
     8. shows the owner's password ONCE and opens the sign-in page.
 
@@ -541,6 +542,22 @@ if (Wait-Website "$url/license") {
     Write-Warning "The website did not answer yet. See $installRoot\logs\server-error.log"
 }
 
+# ---------------------------------------------------------------- 7b. desktop app
+# The Lumina Stock window app (desktop\Lumina-Stock-Desktop-Setup-*.exe, made by Make-Kit).
+# desktop.json tells it that this PC is the main computer and which port the server uses;
+# counter PCs have no such file and find this PC on the network instead.
+Write-Utf8 (Join-Path $installRoot 'desktop.json') ((@{ port = [int]$port } | ConvertTo-Json) + "`r`n")
+$desktopExe = Join-Path $env:ProgramFiles 'Lumina Stock\LuminaStock.exe'
+$desktopSetup = Get-ChildItem (Join-Path $kit 'desktop') -Filter 'Lumina-Stock-Desktop-Setup-*.exe' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($desktopSetup) {
+    Write-Host '   Installing the Lumina Stock desktop app...'
+    Get-Process LuminaStock -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    $p = Start-Process -FilePath $desktopSetup.FullName -ArgumentList '/S', '/allusers' -Wait -PassThru
+    if ($p.ExitCode -eq 0 -and (Test-Path $desktopExe)) { Done 'Desktop app installed (Desktop and Start menu: "Lumina Stock").' }
+    else { Write-Warning "The desktop app could not be installed (exit code $($p.ExitCode)). The website still works in the browser." }
+}
+
 # ---------------------------------------------------------------- 8. nightly backup
 Step '8/8 Nightly backup'
 $backupAction = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$installRoot\Backup-Lumina.ps1`""
@@ -571,4 +588,9 @@ if (Test-Path (Join-Path $licenseDir 'license.json')) {
     }
 }
 Write-Host '==============================================================' -ForegroundColor Green
-Start-Process "$url/license"
+if (Test-Path $desktopExe) {
+    # Through Explorer, so the app runs as the signed-in user and not with this window's administrator rights.
+    Start-Process explorer.exe "`"$desktopExe`""
+} else {
+    Start-Process "$url/license"
+}

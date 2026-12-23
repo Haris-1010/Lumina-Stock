@@ -7,10 +7,12 @@ INSTALL ON A NEW PC
   3. Answer the questions (store name, phone, city, owner's name and login email, port).
   4. The owner's email + TEMPORARY password are shown at the end and saved in
      C:\LuminaStockData\FirstLogin.txt (opens in Notepad; only administrators can read it).
-  5. The browser opens the License page (http://localhost:3000/license). Send its
-     Installation ID to your Lumina Stock provider (WhatsApp is fine; it is also in
-     C:\LuminaStockData\InstallationID.txt). Click "Choose license file", pick the .json file
-     you receive, then "Install license" and "Continue to sign in".
+  5. The Lumina Stock app opens (desktop icon "Lumina Stock"; without the desktop\ folder the
+     browser opens http://localhost:3000/license instead) on the activation screen. Click
+     "Copy ID" or "Send on WhatsApp" and send the Installation ID to your Lumina Stock
+     provider (it is also in C:\LuminaStockData\InstallationID.txt). Drop the .json license
+     file you receive on the screen, or copy the license text from WhatsApp and press Ctrl+V,
+     then "Activate Lumina Stock" and "Continue to sign in".
   6. Sign in with the email and password, then choose your own password (round button
      top-right > Change Password) and delete FirstLogin.txt.
 
@@ -34,8 +36,12 @@ UPDATE AN EXISTING PC
     - replaces the program files and keeps all data and settings.
 
 OTHER PCs / PHONES ON THE SAME NETWORK
-  At the end the installer shows addresses like http://192.168.1.10:3000 - open that in
-  Chrome or Edge on the other PC or phone. The Windows firewall port is opened for
+  Counter PCs: copy desktop\Lumina-Stock-Desktop-Setup-<version>.exe to the PC and run it
+  (no database, no license needed there). The app searches the shop network and shows the
+  main computer: click it. Or type the address the installer showed (e.g. 192.168.1.10).
+  It remembers it; Ctrl+Shift+S in the app shows this screen again (change computer).
+  Phones / tablets: at the end the installer shows addresses like http://192.168.1.10:3000 -
+  open that in Chrome or Edge. The Windows firewall port is opened for
   private (home/work) networks. Give this PC a fixed IP address in the router so the
   address does not change.
 

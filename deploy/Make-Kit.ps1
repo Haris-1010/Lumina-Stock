@@ -15,6 +15,7 @@
     README.txt, version.txt
     app\                       the built website (Next.js standalone server)
     tools\                     database schema tool (Prisma) and store/owner setup
+    desktop\                   Lumina-Stock-Desktop-Setup-<version>.exe: the Windows app (also for counter PCs)
     installers\                offline installers (reused between kits, never needed on the shop PC's internet):
                                  postgresql-17.x-x-windows-x64.exe  (PostgreSQL 17, EDB Windows installer)
                                  node-v22.x.x-win-x64.zip           (Node.js, downloaded automatically if missing)
@@ -33,7 +34,9 @@ param(
     # Always run "npm ci" (otherwise only when package-lock.json changed).
     [switch]$CleanNpm,
     # Port the website uses on the shop PC (the installer can change it).
-    [int]$Port = 3000
+    [int]$Port = 3000,
+    # Leave out the desktop app (desktop\ in the kit); the website then opens in the browser.
+    [switch]$NoDesktop
 )
 $ErrorActionPreference = 'Stop'
 $deploy = $PSScriptRoot
@@ -85,14 +88,14 @@ if ($installersFrom) { Write-Host "  Installers : $installersFrom" } else { Writ
 $started = Get-Date
 
 # ---------------------------------------------------------------- 1. packages
-Step '1/5 Packages'
+Step '1/6 Packages'
 $lock = Join-Path $repo 'package-lock.json'
 $installedLock = Join-Path $repo 'node_modules\.package-lock.json'
 $needNpm = $CleanNpm -or -not (Test-Path $installedLock) -or ((Get-Item $lock).LastWriteTime -gt (Get-Item $installedLock).LastWriteTime)
 if ($needNpm) { Invoke-Native $npm @('ci', '--no-audit', '--no-fund') } else { Write-Host '   node_modules is up to date (use -CleanNpm to reinstall).' }
 
 # ---------------------------------------------------------------- 2. build
-Step '2/5 Building the website (a few minutes)'
+Step '2/6 Building the website (a few minutes)'
 $standalone = Join-Path $repo '.next\standalone'
 if (Test-Path $standalone) { Remove-Item $standalone -Recurse -Force }
 # Process-only variables: the shop build is self-contained and never sees the cloud URLs.
@@ -113,7 +116,7 @@ try {
 if (-not (Test-Path (Join-Path $standalone 'server.js'))) { throw 'The build did not produce .next\standalone\server.js.' }
 
 # ---------------------------------------------------------------- 3. assemble
-Step "3/5 Writing the kit to $output"
+Step "3/6 Writing the kit to $output"
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $app = Join-Path $output 'app'
 & robocopy $standalone $app /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
@@ -142,7 +145,7 @@ try {
 Set-Content (Join-Path $output 'version.txt') "built $(Get-Date -Format 'yyyy-MM-dd HH:mm') from $commit $dirty".Trim() -Encoding ASCII
 
 # ---------------------------------------------------------------- 4. tools (schema + setup)
-Step '4/5 Database tools'
+Step '4/6 Database tools'
 $tools = Join-Path $output 'tools'
 New-Item -ItemType Directory -Force -Path (Join-Path $tools 'prisma') | Out-Null
 Copy-Item (Join-Path $kitSrc 'tools\lumina-setup.mjs') $tools
@@ -163,8 +166,31 @@ if (-not (Get-ChildItem (Join-Path $tools 'node_modules\@prisma\engines') -Filte
     Write-Warning 'The Prisma schema engine for Windows was not found in tools\node_modules\@prisma\engines. The installer may fail to create the database tables.'
 }
 
-# ---------------------------------------------------------------- 5. installers
-Step '5/5 Offline installers'
+# ---------------------------------------------------------------- 5. desktop app
+# Lumina Stock as a Windows app (desktop\, Electron). The installer puts it on the main PC;
+# counter PCs run desktop\Lumina-Stock-Desktop-Setup-*.exe on its own. -NoDesktop skips it.
+if (-not $NoDesktop) {
+    Step '5/6 Desktop app (Windows installer)'
+    $desktopSrc = Join-Path $repo 'desktop'
+    $desktopLock = Join-Path $desktopSrc 'package-lock.json'
+    $desktopInstalled = Join-Path $desktopSrc 'node_modules\.package-lock.json'
+    if ($CleanNpm -or -not (Test-Path $desktopInstalled) -or ((Get-Item $desktopLock).LastWriteTime -gt (Get-Item $desktopInstalled).LastWriteTime)) {
+        Invoke-Native $npm @('ci', '--no-audit', '--no-fund') $desktopSrc
+    }
+    $desktopDist = Join-Path $desktopSrc 'dist'
+    if (Test-Path $desktopDist) { Remove-Item $desktopDist -Recurse -Force }
+    Invoke-Native $npm @('run', 'dist:win') $desktopSrc
+    $setup = Get-ChildItem $desktopDist -Filter 'Lumina-Stock-Desktop-Setup-*.exe' | Select-Object -First 1
+    if (-not $setup) { throw 'The desktop app build did not produce desktop\dist\Lumina-Stock-Desktop-Setup-*.exe.' }
+    New-Item -ItemType Directory -Force -Path (Join-Path $output 'desktop') | Out-Null
+    Copy-Item $setup.FullName (Join-Path $output 'desktop')
+    Write-Host "   $($setup.Name) ($([math]::Round($setup.Length / 1MB, 1)) MB)"
+} else {
+    Step '5/6 Desktop app (skipped: -NoDesktop)'
+}
+
+# ---------------------------------------------------------------- 6. installers
+Step '6/6 Offline installers'
 $kitInstallers = Join-Path $output 'installers'
 New-Item -ItemType Directory -Force -Path $kitInstallers | Out-Null
 if ($installersFrom) {
