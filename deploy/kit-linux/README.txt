@@ -9,10 +9,13 @@ INSTALL ON A NEW PC
   3. Answer the questions (store name, phone, city, owner's name and login email, port).
   4. The owner's email + TEMPORARY password are shown at the end and saved in
      /var/lib/lumina-stock/FirstLogin.txt (only root can read it: sudo cat ...).
-  5. Open http://localhost:3000/license in Firefox or Chrome. Send its Installation ID to your
-     Lumina Stock provider (WhatsApp is fine; it is also shown at the end of the installation
-     and saved in /var/lib/lumina-stock/InstallationID.txt). Click "Choose license file", pick
-     the .json file you receive, then "Install license" and "Continue to sign in".
+  5. Open "Lumina Stock" from the applications menu or the icon on the desktop (the desktop
+     app; without it open http://localhost:3000/license in Firefox or Chrome). It shows the
+     activation screen: "Copy ID" or "Send on WhatsApp" and send the Installation ID to your
+     Lumina Stock provider (it is also shown at the end of the installation and saved in
+     /var/lib/lumina-stock/InstallationID.txt). Drop the .json license file you receive on the
+     screen, or copy the license text from WhatsApp and press Ctrl+V, then "Activate Lumina
+     Stock" and "Continue to sign in".
   6. Sign in with the email and password, then choose your own password (round button
      top-right > Change Password) and delete FirstLogin.txt.
 
@@ -34,8 +37,14 @@ UPDATE AN EXISTING PC
     - replaces the program files and keeps all data and settings.
 
 OTHER PCs / PHONES ON THE SAME NETWORK
-  At the end the installer shows addresses like http://192.168.1.10:3000 - open that in
-  Chrome or Firefox on the other PC or phone. The port is opened in the firewall if ufw or
+  Linux counter PCs: copy the kit there and run  sudo bash install-desktop.sh
+  (only the desktop app: no database, no license there). It searches the shop network and
+  shows the main computer: click it, or type the address the installer showed
+  (e.g. 192.168.1.10). Ctrl+Shift+S in the app shows this screen again (change computer).
+  Remove it again:  sudo bash install-desktop.sh --remove
+  Windows counter PCs: Lumina-Stock-Desktop-Setup-<version>.exe from the Windows kit.
+  Phones / tablets: at the end the installer shows addresses like http://192.168.1.10:3000 -
+  open that in Chrome or Firefox. The port is opened in the firewall if ufw or
   firewalld is switched on. Give this PC a fixed IP address in the router so the address
   does not change.
 

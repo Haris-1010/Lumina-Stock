@@ -4,11 +4,12 @@
 // Runs on the development PC, Windows (double-click deploy\Make-Kit-Linux.cmd) or Linux
 // (node deploy/make-linux-kit.mjs). Needs Node.js 20+, npm and internet (packages only).
 //
-//   node deploy/make-linux-kit.mjs [--out <folder>] [--no-tar] [--clean-npm] [--port 3000]
+//   node deploy/make-linux-kit.mjs [--out <folder>] [--no-tar] [--no-desktop] [--clean-npm] [--port 3000]
 //
 // Each run makes a NEW folder <out>/LuminaKit-Linux_<date>_<time> and <that>.tar.gz:
-//   install.sh, reset-admin-password.sh, README.txt, version.txt
-//   files/        lumina-services.sh, lumina-backup.sh, lumina-restore.sh
+//   install.sh, install-desktop.sh, reset-admin-password.sh, README.txt, version.txt
+//   files/        lumina-services.sh, lumina-backup.sh, lumina-restore.sh, lumina-desktop.sh
+//   desktop/      app/ (Lumina Stock desktop app for Linux, Electron) and icon.png
 //   app/          the built website (Next.js standalone server, Prisma engines for Linux)
 //   tools/        database schema tool (Prisma CLI + Linux engines) and store/owner setup
 //   installers/   node-<version>-linux-x64.tar.gz, embedded-postgres-linux-x64-<version>.tgz
@@ -87,7 +88,7 @@ console.log(`  Node.js    : ${nodeVersion} (the kit gets node-${nodeVersion}-lin
 const started = Date.now();
 
 // ---------------------------------------------------------------- 1. packages
-step("1/6 Packages");
+step("1/7 Packages");
 const installedLock = path.join(repo, "node_modules", ".package-lock.json");
 const lock = path.join(repo, "package-lock.json");
 if (flag("clean-npm") || !existsSync(installedLock) || statSync(lock).mtimeMs > statSync(installedLock).mtimeMs) {
@@ -97,7 +98,7 @@ if (flag("clean-npm") || !existsSync(installedLock) || statSync(lock).mtimeMs > 
 }
 
 // ---------------------------------------------------------------- 2. build
-step("2/6 Building the website (a few minutes)");
+step("2/7 Building the website (a few minutes)");
 const kitSchema = path.join(repo, "prisma", "schema.linux-kit.prisma");
 const standalone = path.join(repo, ".next", "standalone");
 rmSync(standalone, { recursive: true, force: true });
@@ -125,7 +126,7 @@ try {
 if (!existsSync(path.join(standalone, "server.js"))) throw new Error("The build did not produce .next/standalone/server.js.");
 
 // ---------------------------------------------------------------- 3. assemble
-step(`3/6 Writing the kit to ${output}`);
+step(`3/7 Writing the kit to ${output}`);
 mkdirSync(output, { recursive: true });
 const app = path.join(output, "app");
 copyDir(standalone, app);
@@ -150,7 +151,7 @@ const dirty = (git(["status", "--porcelain"]).stdout || "").trim() ? " +local ch
 writeFileSync(path.join(output, "version.txt"), `built ${new Date().toISOString().slice(0, 16).replace("T", " ")} from ${commit}${dirty}`.trim() + "\n");
 
 // ---------------------------------------------------------------- 4. tools
-step("4/6 Database tools");
+step("4/7 Database tools");
 const tools = path.join(output, "tools");
 mkdirSync(path.join(tools, "prisma"), { recursive: true });
 copyText(path.join(deploy, "kit", "tools", "lumina-setup.mjs"), path.join(tools, "lumina-setup.mjs"));
@@ -178,8 +179,35 @@ for (const d of [cliEngines, path.join(tools, "node_modules", "prisma")]) {
   removeMatching(d, /^(schema-engine-(windows|darwin)|query_engine-windows|libquery_engine-)/);
 }
 
-// ---------------------------------------------------------------- 5. installers
-step("5/6 Offline installers (Node.js and PostgreSQL for Linux)");
+// ---------------------------------------------------------------- 5. desktop app
+// Lumina Stock as a Linux program (Electron, ../desktop). install.sh puts it on the main PC;
+// counter PCs run install-desktop.sh. --no-desktop leaves it out (browser only).
+if (!flag("no-desktop")) {
+  step("5/7 Desktop app (Linux)");
+  const desktopSrc = path.join(repo, "desktop");
+  const desktopInstalled = path.join(desktopSrc, "node_modules", ".package-lock.json");
+  const desktopLock = path.join(desktopSrc, "package-lock.json");
+  if (flag("clean-npm") || !existsSync(desktopInstalled) || statSync(desktopLock).mtimeMs > statSync(desktopInstalled).mtimeMs) {
+    run("npm", ["ci", "--no-audit", "--no-fund"], { cwd: desktopSrc });
+  }
+  const desktopDist = path.join(desktopSrc, "dist");
+  rmSync(desktopDist, { recursive: true, force: true });
+  run("npm", ["run", "dist:linux"], { cwd: desktopSrc });
+  const unpacked = path.join(desktopDist, "linux-unpacked");
+  if (!existsSync(path.join(unpacked, "lumina-stock-desktop"))) {
+    throw new Error(`The desktop app build did not produce ${path.join(unpacked, "lumina-stock-desktop")}.`);
+  }
+  mkdirSync(path.join(output, "desktop"), { recursive: true });
+  copyDir(unpacked, path.join(output, "desktop", "app"));
+  cpSync(path.join(desktopSrc, "build", "icon.png"), path.join(output, "desktop", "icon.png"));
+  copyText(path.join(kitSrc, "install-desktop.sh"), path.join(output, "install-desktop.sh"));
+  rmSync(desktopDist, { recursive: true, force: true });
+} else {
+  step("5/7 Desktop app (skipped: --no-desktop)");
+}
+
+// ---------------------------------------------------------------- 6. installers
+step("6/7 Offline installers (Node.js and PostgreSQL for Linux)");
 mkdirSync(cache, { recursive: true });
 const nodeTar = `node-${nodeVersion}-linux-x64.tar.gz`;
 if (!existsSync(path.join(cache, nodeTar))) {
@@ -196,9 +224,9 @@ if (!existsSync(path.join(cache, pgFile))) {
 mkdirSync(path.join(output, "installers"));
 for (const f of [nodeTar, pgFile]) cpSync(path.join(cache, f), path.join(output, "installers", f));
 
-// ---------------------------------------------------------------- 6. tar.gz
+// ---------------------------------------------------------------- 7. tar.gz
 if (!flag("no-tar")) {
-  step("6/6 Making the .tar.gz");
+  step("7/7 Making the .tar.gz");
   // Windows' own tar.exe (bsdtar), not one from Git, which reads "D:" as a network host.
   const tar = isWin ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe") : "tar";
   const name = path.basename(output);

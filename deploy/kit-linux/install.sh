@@ -10,6 +10,7 @@
 #      (its own database server on 127.0.0.1, any PostgreSQL already on the PC is not touched),
 #   3. creates the database and its tables, the store and the owner account,
 #   4. runs the website at startup (systemd: lumina-stock, lumina-stock-db), opens the firewall port,
+#      and installs the Lumina Stock desktop app (if the kit has desktop/),
 #   5. schedules a nightly backup (02:00, /var/lib/lumina-stock/backups),
 #   6. shows the owner's password ONCE and the Installation ID for the license.
 # Update (already installed): backs up the database first, updates the tables, replaces the
@@ -21,6 +22,7 @@ KIT=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 LUMINA_HOME=/opt/lumina-stock
 LUMINA_DATA=/var/lib/lumina-stock
 . "$KIT/files/lumina-services.sh"
+. "$KIT/files/lumina-desktop.sh"
 DB_NAME=lumina_stock
 LICENSE_DIR="$LUMINA_DATA/license"
 UNITS=/etc/systemd/system
@@ -431,6 +433,15 @@ else
     warn "No systemd: no nightly backup. Make one with: sudo $LUMINA_HOME/lumina-backup.sh Manual"
 fi
 
+# The Lumina Stock desktop app (window with its own icon, opens this PC's website).
+desktop_ok=''
+install_desktop_app "$KIT" "$port"
+case $? in
+    0) desktop_ok=1; done_ 'Desktop app installed (applications menu and desktop icon: "Lumina Stock").' ;;
+    2) ;;
+    *) warn 'The desktop app could not be installed. The website still works in the browser.' ;;
+esac
+
 id=$(installation_id)
 printf '%s\n' "$id" > "$LUMINA_DATA/InstallationID.txt"
 [ -n "$store_created" ] && show_credentials "$cred_store" "$cred_email" "$cred_password" "$url"
@@ -441,8 +452,18 @@ echo "   This PC        : $url"
 for a in $(lan_addresses); do echo "   Other PCs/phones: http://$a:$port"; done
 echo "   Installation ID: $id"
 echo "                    (also in $LUMINA_DATA/InstallationID.txt)"
+if [ -n "$desktop_ok" ]; then
+    echo
+    echo '   Open "Lumina Stock" from the applications menu or the desktop icon.'
+    echo '   Counter PCs: copy this kit there and run  sudo bash install-desktop.sh'
+fi
 if [ ! -f "$LICENSE_DIR/license.json" ]; then
     echo
-    echo "   LICENSE: open $url/license, send the Installation ID to your Lumina Stock provider and"
-    echo '   install the license file you receive there. Then sign in.'
+    if [ -n "$desktop_ok" ]; then
+        echo '   LICENSE: the app opens the activation screen. Send the Installation ID to your Lumina'
+        echo '   Stock provider, then drop the license file you receive there (or paste its text).'
+    else
+        echo "   LICENSE: open $url/license, send the Installation ID to your Lumina Stock provider and"
+        echo '   install the license file you receive there. Then sign in.'
+    fi
 fi

@@ -17,7 +17,9 @@ const path = require("node:path");
 
 const PRODUCT = "Lumina Stock";
 const DEFAULT_PORT = 3000;
-const INSTALL_ROOT = process.env.LUMINA_INSTALL_ROOT || "C:\\LuminaStock";
+// Where the kit installs the server: C:\LuminaStock (Windows kit), /opt/lumina-stock (Linux kit).
+const INSTALL_ROOT =
+  process.env.LUMINA_INSTALL_ROOT || (process.platform === "win32" ? "C:\\LuminaStock" : "/opt/lumina-stock");
 // Written by the kit installer on the main computer: { "port": 3000 }.
 const MAIN_PC_FILE = path.join(INSTALL_ROOT, "desktop.json");
 const SERVER_TASK = "Lumina Stock";
@@ -141,8 +143,9 @@ async function scan(sender, port = DEFAULT_PORT) {
   return { found, total: targets.length, networks: lanPrefixes().map((p) => `${p}.x`) };
 }
 
-// The server runs as the scheduled task "Lumina Stock" (SYSTEM). Asking it to start needs no
-// answer: when this user may not start it, the launcher just keeps waiting for it.
+// Windows: the server runs as the scheduled task "Lumina Stock" (SYSTEM). Asking it to start
+// needs no answer: when this user may not start it, the launcher just keeps waiting for it.
+// Linux: systemd starts it with the PC and restarts it by itself; nothing to ask.
 function askServerToStart() {
   if (process.platform !== "win32") return;
   execFile("schtasks.exe", ["/Run", "/TN", SERVER_TASK], { windowsHide: true, timeout: 10_000 }, () => {});

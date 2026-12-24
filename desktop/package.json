@@ -10,17 +10,34 @@
     "start": "electron .",
     "icons": "node build/make-icons.mjs",
     "dist:win": "electron-builder --win nsis --x64",
-    "dist:dir": "electron-builder --dir"
+    "dist:dir": "electron-builder --dir",
+    "dist:linux": "electron-builder --linux dir --x64"
   },
   "build": {
     "appId": "pk.lumina.stock.desktop",
     "productName": "Lumina Stock",
     "copyright": "Lumina Stock",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "launcher/**", "build/icon.png", "package.json"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "launcher/**",
+      "build/icon.png",
+      "package.json"
+    ],
     "asar": true,
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png",
       "executableName": "LuminaStock"
     },
@@ -36,7 +53,14 @@
       "deleteAppDataOnUninstall": false,
       "artifactName": "Lumina-Stock-Desktop-Setup-${version}.${ext}"
     },
-    "linux": { "target": ["dir"], "icon": "build/icon.png", "category": "Office" }
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.png",
+      "executableName": "lumina-stock-desktop",
+      "category": "Office"
+    }
   },
   "devDependencies": {
     "electron": "^45.8.2",
